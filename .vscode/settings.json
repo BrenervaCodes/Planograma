@@ -1,4 +1,5 @@
 {
+  "git.path": "C:\\Program Files\\Git\\cmd\\git.exe",
   "git.enableSmartCommit": true,
   "git.confirmSync": false,
   "files.eol": "\n"
