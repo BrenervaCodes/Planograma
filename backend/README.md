@@ -7,15 +7,23 @@ Módulo Go: **`planograma/backend`**. O remote do repositório é
 `github.com/BrenervaCodes/Projeto_Planograma`, mas o path canônico foi trocado pelo fallback
 do §3 do `PLANEJAMENTO.md` — ver `DECISIONS.md`.
 
-## Estado atual: F1 concluída
+## Estado atual: F2 concluída
 
 | Fase | O que entrou |
 |---|---|
 | **F1** | Compose com Postgres, config, logger, conexão de banco, erros de domínio, tradução erro→HTTP, middlewares de request_id/log/recovery, `/api/health`, `/api/ready`, `/api/version`, migration `0001_users_sessions`, Makefile, `.env.example`, `.golangci.yml` |
+| **F2** | Argon2id com pepper e rehash transparente, token de sessão opaco, registro/login/logout/`me`/troca de senha, middleware de sessão com deslizamento, rate limit in-memory por IP e por credencial, CORS, security headers, body limit, redação de segredo no log |
 
-**Pendente (fases seguintes, na ordem):** F2 autenticação · F3 RBAC · F3.1 criação de usuário
-pelo admin · F4 CRUD de stores/equipment/products · F5 upload · F6 planograms · F7
-`DEV_AUTO_LOGIN` · F8 telas de login/registro · F9 testes de integração e CI.
+**Pendente (fases seguintes, na ordem):** F3 RBAC · F3.1 criação de usuário pelo admin ·
+F4 CRUD de stores/equipment/products · F5 upload · F6 planograms · F7 `DEV_AUTO_LOGIN` ·
+F8 telas de login/registro · F9 testes de integração e CI.
+
+Dois itens ficaram deliberadamente para a fase em que o plano os coloca, e por isso **ainda não
+funcionam** apesar de a configuração existir:
+
+- `ALLOW_OPEN_REGISTRATION=false` ainda **não** faz `POST /api/auth/register` responder 404 — isso
+  é item da F3.1.
+- `DEV_AUTO_LOGIN` não tem efeito: o bypass e as quatro travas dele são a F7.
 
 O frontend continua **100% em `localStorage`** (`src/api/base44Client.js`). A migração das telas
 de domínio para a API não está no escopo deste planejamento.
@@ -57,6 +65,84 @@ curl -i localhost:8080/api/ready
 curl -i -H 'X-Request-ID: meu-trace-1' localhost:8080/api/version
 ```
 
+## Endpoints da F2 (autenticação)
+
+| Rota | Acesso | Resposta |
+|---|---|---|
+| `POST /api/auth/register` | público + `RATE_LIMIT_AUTH` | `201` com `user` e cookie de sessão |
+| `POST /api/auth/login` | público + `RATE_LIMIT_AUTH` | `200` com `user` e cookie de sessão |
+| `POST /api/auth/logout` | sessão | `204`, apaga a sessão no banco e o cookie no cliente |
+| `GET /api/auth/me` | sessão | `200` com `user` |
+| `POST /api/auth/change-password` | sessão + `RATE_LIMIT_AUTH` por usuário | `204` |
+
+`user` = `{ id, name, email, role, scope_all_stores, created_date }`. O `password_hash` **nunca**
+aparece em resposta nem em log.
+
+```bash
+# registra e guarda o cookie
+curl -i -c j -X POST localhost:8080/api/auth/register \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Ana Silva","email":"ana@example.com","password":"senha_com_12_ou_mais"}'
+
+curl -i -b j localhost:8080/api/auth/me          # 200
+curl -i    localhost:8080/api/auth/me            # 401
+
+curl -i -b j -X POST localhost:8080/api/auth/change-password \
+  -H 'Content-Type: application/json' \
+  -d '{"current_password":"senha_com_12_ou_mais","new_password":"nova_senha_bem_longa"}'
+
+curl -i -b j -X POST localhost:8080/api/auth/logout   # 204
+```
+
+### Como a autenticação funciona
+
+**Senha.** Argon2id com `t=3`, `m=64 MiB`, `p=4`, salt de 16 B, chave de 32 B. Um **pepper** global
+(`PASSWORD_PEPPER`) é concatenado à senha antes do hash e **nunca** vai para o banco: com o banco
+vazado mas o pepper intacto, os hashes não são atacáveis offline. O hash guardado é
+auto-descritivo (`$argon2id$v=19$m=65536,t=3,p=4$<salt>$<hash>`) e o `Verify` recomputa com os
+parâmetros **lidos dele** — por isso aumentar o custo no futuro não invalida senha antiga: o login
+detecta a diferença e faz **rehash transparente**.
+
+**Sessão.** Token opaco de 32 B aleatórios em base64url, entregue em **um** cookie `session`
+(`HttpOnly`, `SameSite=Strict`, `Path=/`, `Secure` = `COOKIE_SECURE`). O banco guarda apenas o
+`sha256` em hex. Não há JWT e não há refresh token.
+
+- `expires_at` é **deslizante**: renovado a cada uso, mas o `UPDATE` só vai ao banco depois de 5 min
+  do `last_used_at` — senão toda requisição autenticada viraria uma escrita. O cookie é reemitido no
+  mesmo momento, porque sem isso o `Max-Age` original mataria o cookie no cliente enquanto a sessão
+  segue viva no banco.
+- `absolute_expires_at` = criação + `SESSION_ABSOLUTE_TTL` e **nunca** é renovado: é o que garante
+  que uma sessão roubada não vive para sempre só por ser usada.
+- Trocar a senha apaga **todas as outras** sessões do usuário e mantém a atual.
+
+**Anti-enumeração.** E-mail inexistente, senha errada, usuário desativado e usuário apagado
+respondem exatamente o mesmo `401 invalid_credentials`, com a mesma mensagem. No caminho do e-mail
+inexistente é executado um hash **dummy** com os mesmos parâmetros, para o tempo de resposta não
+entregar quais contas existem. Senha curta no login também responde 401 — um 400 "senha curta"
+seria um oráculo da política de senha.
+
+**Rate limit.** Token bucket in-memory (sem Redis, por decisão do §2), com refil proporcional ao
+tempo, GC de buckets ociosos e **teto de buckets** — sem teto o limiter é vetor de OOM. Duas
+policies: `RATE_LIMIT_AUTH` (default `20/15m`) aplicada por **IP e por e-mail normalizado**, e
+`RATE_LIMIT_GLOBAL` (default `600/1m`) por IP. O limite por credencial é o que trava password
+spraying, onde o atacante troca de conta a cada tentativa e nunca estoura o limite de uma conta só.
+Respostas trazem `X-RateLimit-Limit/Remaining/Reset`, e o 429 traz `Retry-After`.
+
+Consequência de ser in-memory: o limite é **por processo**. Com duas instâncias, o limite efetivo
+dobra. `/api/health` e `/api/ready` ficam fora do rate limit — um probe barrado por 429 é lido como
+serviço morto.
+
+**IP real.** `X-Forwarded-For` só é considerado quando o peer da conexão está em `TRUSTED_PROXIES`
+(vazio em dev → IP do socket). A cadeia é lida da direita para a esquerda até o primeiro endereço
+que não é proxy nosso. Sem essa condição, qualquer cliente escolheria o próprio IP e o rate limit
+por IP deixaria de existir.
+
+**Log.** Nunca contém senha, token, cookie ou `Authorization`. Além da disciplina de não logar esses
+campos, a saída passa por um **redator**: valores de chaves que contenham `password`, `token`,
+`secret`, `pepper`, `cookie`, `authorization` ou `credential` saem como `[REDACTED]`, inclusive
+aninhados. `session_id` **não** é redigido — é um UUID, não um segredo, e apagá-lo destruiria a
+correlação no log.
+
 ## Convenções que valem para as fases seguintes
 
 **Erros.** Só existe um ponto de tradução erro→HTTP: `platform.WriteError`. Handlers devolvem
@@ -70,10 +156,16 @@ curl -i -H 'X-Request-ID: meu-trace-1' localhost:8080/api/version
 | `NotFound` | 404 | `not_found` |
 | `Conflict` | 409 | `conflict` |
 | `Unprocessable` | 422 | `unprocessable_entity` |
+| `PayloadTooLarge` | 413 | `payload_too_large` |
+| `TooManyRequests` | 429 | `too_many_requests` |
 | qualquer outro | 500 | `server_error` |
 
 Corpo: `{ "error", "message", "request_id", "details" }`. O **500 nunca vaza detalhe interno** —
 a causa vai para o log, correlacionada pelo `request_id` que também volta no corpo.
+
+O campo `derr.Error.Code`, quando preenchido, substitui o código padrão do `Kind` (é assim que o
+login devolve `invalid_credentials` em vez de `unauthorized`). O **status continua vindo do `Kind`**,
+e o override é ignorado em 5xx — um 500 não descreve o que aconteceu.
 
 É **proibido** comparar `err.Error()` com string para decidir comportamento. A classificação vive
 no campo `Kind` do `derr.Error`, e `errors.Is`/`errors.As` atravessam envelopamento com `%w`.

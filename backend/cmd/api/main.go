@@ -19,9 +19,12 @@ import (
 	"github.com/rs/zerolog"
 	"gorm.io/gorm"
 
+	"planograma/backend/internal/crypto"
 	"planograma/backend/internal/handler"
 	"planograma/backend/internal/middleware"
 	"planograma/backend/internal/platform"
+	"planograma/backend/internal/repository/postgres"
+	"planograma/backend/internal/service"
 )
 
 // Timeouts explicitos do servidor. Os defaults do net/http sao "sem limite", o
@@ -77,9 +80,14 @@ func run() error {
 		}
 	}()
 
+	router, err := newRouter(cfg, log, db)
+	if err != nil {
+		return err
+	}
+
 	srv := &http.Server{
 		Addr:              cfg.Addr(),
-		Handler:           newRouter(cfg, log, db),
+		Handler:           router,
 		ReadHeaderTimeout: readHeaderTimeout,
 		ReadTimeout:       readTimeout,
 		WriteTimeout:      writeTimeout,
@@ -91,29 +99,73 @@ func run() error {
 
 // newRouter monta a cadeia de middlewares e as rotas.
 //
-// Ordem importa: RequestID primeiro (o logger precisa do id), Logger em seguida
-// (para registrar tambem os 500 gerados pelo Recovery), Recovery por ultimo,
-// mais perto do handler.
-func newRouter(cfg platform.Config, log zerolog.Logger, db *gorm.DB) http.Handler {
-	r := chi.NewRouter()
+// Ordem importa: RequestID primeiro (o logger precisa do id), RealIP em seguida
+// (logger e rate limit leem o IP resolvido), Logger depois — para registrar
+// tambem os 500 gerados pelo Recovery —, e Recovery mais perto do handler.
+func newRouter(cfg platform.Config, log zerolog.Logger, db *gorm.DB) (http.Handler, error) {
+	hasher, err := crypto.NewHasher(cfg.PasswordPepper)
+	if err != nil {
+		return nil, fmt.Errorf("montar hasher de senha: %w", err)
+	}
 
-	r.Use(middleware.RequestID)
-	r.Use(middleware.Logger(log))
-	r.Use(middleware.Recovery)
+	users := postgres.NewUserRepository(db)
+	sessions := postgres.NewSessionRepository(db)
 
+	authService := service.NewAuthService(users, sessions, hasher, log, service.AuthOptions{
+		SessionTTL:         cfg.SessionTTL,
+		SessionAbsoluteTTL: cfg.SessionAbsoluteTTL,
+	})
+
+	authLimiter := middleware.NewLimiter(cfg.RateLimitAuth, nil)
+	globalLimiter := middleware.NewLimiter(cfg.RateLimitGlobal, nil)
+
+	authHandler := handler.NewAuthHandler(authService, authLimiter, cfg.CookieSecure, nil)
 	health := handler.NewHealthHandler(
 		func(ctx context.Context) error { return platform.Ping(ctx, db) },
 		buildInfo(),
 	)
 
+	requireSession := middleware.Session(sessions, middleware.SessionOptions{
+		TTL:          cfg.SessionTTL,
+		CookieSecure: cfg.CookieSecure,
+	})
+
+	r := chi.NewRouter()
+
+	r.Use(middleware.RequestID)
+	r.Use(middleware.RealIP(cfg.TrustedProxies))
+	r.Use(middleware.Logger(log))
+	r.Use(middleware.Recovery)
+	r.Use(middleware.SecurityHeaders)
+	r.Use(middleware.CORS(cfg.CORSAllowedOrigins))
+	r.Use(middleware.BodyLimit(cfg.MaxJSONBodyBytes))
+
 	r.Route("/api", func(api chi.Router) {
+		// Health e ready ficam fora do rate limit: um probe barrado por 429 e
+		// lido como servico morto, e o orquestrador reinicia por nada.
 		api.Get("/health", health.Health)
 		api.Get("/ready", health.Ready)
 		api.Get("/version", health.Version)
+
+		api.Group(func(limited chi.Router) {
+			limited.Use(middleware.RateLimit(globalLimiter, "global"))
+
+			limited.Group(func(pub chi.Router) {
+				pub.Use(middleware.RateLimit(authLimiter, "auth"))
+				pub.Post("/auth/register", authHandler.Register)
+				pub.Post("/auth/login", authHandler.Login)
+			})
+
+			limited.Group(func(priv chi.Router) {
+				priv.Use(requireSession)
+				priv.Post("/auth/logout", authHandler.Logout)
+				priv.Get("/auth/me", authHandler.Me)
+				priv.Post("/auth/change-password", authHandler.ChangePassword)
+			})
+		})
 	})
 
-	// cfg entra em uso na F2: CORS, rate limit, body limit e cookie de sessao.
-	return r
+	return r, nil
 }
 
 // serve sobe o servidor e faz shutdown gracioso no sinal.

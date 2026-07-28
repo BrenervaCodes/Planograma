@@ -1,7 +1,6 @@
 package middleware
 
 import (
-	"net"
 	"net/http"
 	"time"
 
@@ -71,15 +70,13 @@ func routePattern(r *http.Request) string {
 	return "unmatched"
 }
 
-// clientIP usa o IP do socket. X-Forwarded-For so entra na F2, condicionado a
-// TRUSTED_PROXIES — confiar no header sem isso deixa qualquer cliente escolher
-// o proprio IP e furar o rate limit.
+// clientIP usa o IP resolvido pelo middleware RealIP; cai no IP do socket se o
+// RealIP nao estiver na cadeia.
 func clientIP(r *http.Request) string {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
+	if ip := platform.ClientIP(r.Context()); ip != "" {
+		return ip
 	}
-	return host
+	return socketIP(r)
 }
 
 // statusRecorder guarda status e bytes escritos para a linha de log.

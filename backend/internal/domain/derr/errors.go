@@ -24,6 +24,14 @@ const (
 	KindNotFound
 	KindConflict
 	KindUnprocessable
+	// KindTooManyRequests nao estava na tabela da F1, mas a F2 exige 429 com
+	// Retry-After no rate limit — e deixar cair no "outro -> 500" seria mentir
+	// sobre o que aconteceu.
+	KindTooManyRequests
+	// KindPayloadTooLarge -> 413. Necessario para o corte do MaxBytesReader
+	// (MAX_JSON_BODY_BYTES na F2, MAX_UPLOAD_BYTES na F5) dizer a verdade em vez
+	// de virar um 400 generico.
+	KindPayloadTooLarge
 )
 
 func (k Kind) String() string {
@@ -40,6 +48,10 @@ func (k Kind) String() string {
 		return "conflict"
 	case KindUnprocessable:
 		return "unprocessable"
+	case KindTooManyRequests:
+		return "too_many_requests"
+	case KindPayloadTooLarge:
+		return "payload_too_large"
 	case KindInternal:
 		return "internal"
 	default:
@@ -63,6 +75,12 @@ type Error struct {
 	Kind    Kind
 	Msg     string
 	Details []Detail
+
+	// Code sobrescreve o codigo padrao do Kind na resposta (por exemplo
+	// `invalid_credentials` em vez de `unauthorized`), quando a condicao
+	// especifica importa para o cliente. O *status* continua vindo do Kind, e o
+	// override e ignorado em 5xx — 500 nao descreve o que aconteceu.
+	Code string
 
 	// cause e a causa original. Nunca vai para a resposta HTTP.
 	cause error
@@ -94,6 +112,12 @@ func (e *Error) WithCause(cause error) *Error {
 	return e
 }
 
+// WithCode define o codigo especifico da resposta. Ver Error.Code.
+func (e *Error) WithCode(code string) *Error {
+	e.Code = code
+	return e
+}
+
 // Sentinelas para uso com errors.Is. Nao carregam mensagem.
 var (
 	ErrValidation      = &Error{Kind: KindValidation}
@@ -102,6 +126,8 @@ var (
 	ErrNotFound        = &Error{Kind: KindNotFound}
 	ErrConflict        = &Error{Kind: KindConflict}
 	ErrUnprocessable   = &Error{Kind: KindUnprocessable}
+	ErrTooManyRequests = &Error{Kind: KindTooManyRequests}
+	ErrPayloadTooLarge = &Error{Kind: KindPayloadTooLarge}
 	ErrInternal        = &Error{Kind: KindInternal}
 )
 

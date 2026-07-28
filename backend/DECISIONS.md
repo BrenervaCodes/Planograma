@@ -44,3 +44,65 @@ Uma linha por decisão, com o motivo. Só entra aqui o que o planejamento não e
   vazaria um pool de conexões.
 - **`make db-seed` e `make admin` existem mas só imprimem em qual fase chegam** (F7 e F3), em vez
   de falhar com erro de compilação de um `cmd/cli` que ainda não existe.
+
+## F2
+
+- **`derr.Error.Code` opcional, para o `invalid_credentials`.** O §F2 pede `error:
+  "invalid_credentials"` no 401 do login, mas a tabela da F1 fixa `Unauthenticated → unauthorized`.
+  Em vez de escolher um dos dois textos, o `Kind` continua decidindo o **status** e o `Code`
+  sobrescreve só o **código**. O override é ignorado em 5xx, para não furar a regra de o 500 não
+  descrever nada.
+- **Dois `Kind` novos: `TooManyRequests` (429) e `PayloadTooLarge` (413).** Não estavam na tabela da
+  F1, mas a F2 exige 429 com `Retry-After` e o corte do `MaxBytesReader` precisa dizer a verdade. A
+  alternativa era cair no "qualquer outro → 500", que seria mentir sobre o que aconteceu.
+- **"Respostas byte a byte idênticas" é lido como "indistinguíveis".** Ao pé da letra é impossível:
+  o corpo carrega `request_id`, e `Date`/`X-RateLimit-Reset` derivam do relógio. Nenhum dos três diz
+  nada sobre a conta. O teste normaliza o `request_id`, ignora os dois headers de relógio, e exige
+  igualdade em todo o resto — inclusive `X-RateLimit-Limit`/`Remaining`, comparados explicitamente
+  porque *esses* poderiam vazar a diferença.
+- **Senha atual errada em `change-password` responde 400, não 401.** O usuário está autenticado; um
+  401 aqui faria o interceptador global de 401 do frontend (F8/L3) deslogá-lo no meio da operação.
+  O código é `invalid_current_password`, com `details` no campo `current_password`.
+- **`authz` na F2 tem só a identidade.** `Role`, `Actor` e os helpers de contexto entraram porque o
+  middleware de sessão precisa injetar o ator. `Perm`, `rolePerms` e `Actor.Can` ficam para a F3,
+  como o plano define.
+- **`authz.Actor` ganhou `CreatedAt`.** O `GET /api/auth/me` devolve `created_date`, e o middleware
+  de sessão já carregou o usuário no mesmo join — sem esse campo, `/auth/me` faria uma segunda query
+  no caminho que o frontend chama em todo carregamento de página.
+- **O cookie é reemitido quando o `expires_at` desliza.** O plano manda deslizar o `expires_at` e
+  definir `Max-Age = SESSION_TTL`, mas não diz para reescrever o cookie. Sem reescrever, o cookie
+  morre no cliente no prazo original enquanto a sessão segue viva no banco, e o deslizamento não tem
+  efeito nenhum.
+- **Validação de formato mora no service, não em `validator/v10`.** O §3 lista a biblioteca e a F4 a
+  exige nos handlers; na F2 as regras (senha 12–128, nome 2–120, e-mail normalizado) ficam no
+  service para não existirem em dois lugares — o CLI da F3 chama o mesmo caminho. Revisitar na F4.
+- **Cookie apagado sempre que a sessão apresentada não vale mais**, não só no logout. Sem isso o
+  navegador segue reenviando um token morto em toda requisição.
+- **Sessão expirada é apagada do banco quando encontrada.** Limpeza oportunista, sem worker — o §2
+  decidiu não ter nada assíncrono.
+- **Rate limit por credencial é aplicado no handler, não no middleware.** A chave é o e-mail
+  normalizado, que só existe depois de decodificar o corpo. O middleware cuida da chave por IP; os
+  dois compartilham a mesma instância de `Limiter`.
+- **Teto de buckets estourado cai em um bucket compartilhado**, em vez de negar ou liberar tudo. É
+  mais restritivo que o correto, mas continua limitando sem crescer a memória.
+- **GC de buckets acontece na escrita, sem goroutine de fundo.** Menos ciclo de vida para gerenciar,
+  e o custo só aparece quando o mapa chega ao teto.
+- **Redação de log por nome de chave, com pré-checagem barata.** `bytes.Contains` decide se vale
+  parsear a linha; só as linhas suspeitas pagam `Unmarshal`+`Marshal`. `session` **não** entra na
+  lista de fragmentos sensíveis: `session_id` é UUID, não segredo, e redigi-lo cegamente destruiria
+  a correlação no log. O que importa é o *token*, coberto por `token`.
+- **`DecodeJSON` usa `DisallowUnknownFields` e rejeita um segundo objeto no corpo.** Um typo no front
+  (`e_mail`) sem isso viraria "campo vazio" e a mensagem apontaria para o lugar errado.
+- **`internal/testsupport` tem dublês in-memory dos repositories.** É um pacote não-teste importado
+  só por testes (logo, fora do binário), porque dublês não podem ser compartilhados entre pacotes de
+  teste de outra forma. Não substitui os testes de integração contra Postgres da F9.
+- **`isUniqueViolation` identifica `23505` pelo código do driver (`pgconn.PgError`)**, nunca pelo
+  texto da mensagem — que muda com versão e locale do Postgres.
+- **Três supressões de `gosec`, todas com motivo:** `G124` nos dois `http.SetCookie` (o linter não
+  prova que `Secure` é true porque vem da config; a garantia está na config recusando subir em
+  produção com `COOKIE_SECURE=false`), `G101` na constante `CodeInvalidCredentials` (é código de
+  erro, não credencial), e `G115` nas duas conversões `int → uint32` em `decodeHash` (os tamanhos
+  acabam de ser limitados a 64 nos `if` imediatamente acima). O quarto achado do gosec era **real** e
+  foi corrigido de verdade: `decodeHash` não tinha teto para salt e hash.
+- **`max-same-issues: 0` no `.golangci.yml`.** O default de 3 escondia achados e só revelava o resto
+  a cada correção.

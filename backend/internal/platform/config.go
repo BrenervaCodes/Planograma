@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"strconv"
 	"strings"
 	"time"
@@ -40,10 +41,12 @@ type Config struct {
 	CookieSameSite     string
 
 	CORSAllowedOrigins []string
-	TrustedProxies     []string
-	MaxJSONBodyBytes   int64
-	MaxUploadBytes     int64
-	UploadDir          string
+	// TrustedProxies e parseado no boot: so quando o peer da conexao esta em uma
+	// destas faixas o X-Forwarded-For e levado em conta.
+	TrustedProxies   []netip.Prefix
+	MaxJSONBodyBytes int64
+	MaxUploadBytes   int64
+	UploadDir        string
 
 	RateLimitAuth   RateLimit
 	RateLimitGlobal RateLimit
@@ -133,7 +136,7 @@ func LoadConfig(getenv Getenv) (Config, error) {
 		CookieSameSite:     l.enum("COOKIE_SAMESITE", "strict", "strict", "lax", "none"),
 
 		CORSAllowedOrigins: l.csv("CORS_ALLOWED_ORIGINS", "http://localhost:5173"),
-		TrustedProxies:     l.csv("TRUSTED_PROXIES", ""),
+		TrustedProxies:     l.prefixes("TRUSTED_PROXIES"),
 		MaxJSONBodyBytes:   l.bytes("MAX_JSON_BODY_BYTES", 1<<20),
 		MaxUploadBytes:     l.bytes("MAX_UPLOAD_BYTES", 5<<20),
 		UploadDir:          l.str("UPLOAD_DIR", "./.data/uploads"),
@@ -306,6 +309,30 @@ func (l *loader) csv(key, def string) []string {
 		if p = strings.TrimSpace(p); p != "" {
 			out = append(out, p)
 		}
+	}
+	return out
+}
+
+// prefixes interpreta uma lista de IPs ou CIDRs. Um IP solto vira um prefixo /32
+// ou /128. Valor invalido falha no boot, e nao silenciosamente na primeira
+// requisicao atras de proxy.
+func (l *loader) prefixes(key string) []netip.Prefix {
+	raw := l.csv(key, "")
+	if len(raw) == 0 {
+		return nil
+	}
+	out := make([]netip.Prefix, 0, len(raw))
+	for _, item := range raw {
+		if p, err := netip.ParsePrefix(item); err == nil {
+			out = append(out, p)
+			continue
+		}
+		addr, err := netip.ParseAddr(item)
+		if err != nil {
+			l.fail("%s: %q nao e um IP nem um CIDR valido", key, item)
+			continue
+		}
+		out = append(out, netip.PrefixFrom(addr, addr.BitLen()))
 	}
 	return out
 }

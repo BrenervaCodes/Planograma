@@ -1,0 +1,245 @@
+// Package testsupport tem dublês in-memory dos repositories, usados pelos testes
+// de service e de handler.
+//
+// Os testes de integracao (F9) rodam contra o Postgres de verdade. Estes dublês
+// existem para os testes de unidade exercitarem regra de negocio sem banco — nao
+// para substituir aquela cobertura.
+package testsupport
+
+import (
+	"context"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+
+	"planograma/backend/internal/domain/derr"
+	"planograma/backend/internal/domain/entity"
+	"planograma/backend/internal/domain/repository"
+)
+
+// UserRepo e um UserRepository in-memory.
+type UserRepo struct {
+	mu    sync.Mutex
+	byID  map[uuid.UUID]*entity.User
+	Calls struct {
+		FindByEmail        int
+		UpdatePasswordHash int
+	}
+	// FailCreate, quando setado, faz Create devolver este erro.
+	FailCreate error
+}
+
+func NewUserRepo() *UserRepo {
+	return &UserRepo{byID: make(map[uuid.UUID]*entity.User)}
+}
+
+func (r *UserRepo) Create(_ context.Context, u *entity.User) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.FailCreate != nil {
+		return r.FailCreate
+	}
+	for _, existing := range r.byID {
+		if existing.Email == u.Email && existing.DeletedAt == nil {
+			return derr.Conflict("e-mail ja cadastrado",
+				derr.Detail{Field: "email", Code: "duplicated"})
+		}
+	}
+	clone := *u
+	r.byID[u.ID] = &clone
+	return nil
+}
+
+func (r *UserRepo) FindByEmail(_ context.Context, email string) (*entity.User, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.Calls.FindByEmail++
+	for _, u := range r.byID {
+		if u.Email == email && u.DeletedAt == nil {
+			clone := *u
+			return &clone, nil
+		}
+	}
+	return nil, derr.NotFound("usuario nao encontrado")
+}
+
+func (r *UserRepo) FindByID(_ context.Context, id uuid.UUID) (*entity.User, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if u, ok := r.byID[id]; ok && u.DeletedAt == nil {
+		clone := *u
+		return &clone, nil
+	}
+	return nil, derr.NotFound("usuario nao encontrado")
+}
+
+func (r *UserRepo) UpdatePasswordHash(_ context.Context, id uuid.UUID, hash string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.Calls.UpdatePasswordHash++
+	u, ok := r.byID[id]
+	if !ok {
+		return derr.NotFound("usuario nao encontrado")
+	}
+	u.PasswordHash = hash
+	return nil
+}
+
+func (r *UserRepo) TouchLastLogin(_ context.Context, id uuid.UUID, at time.Time) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if u, ok := r.byID[id]; ok {
+		u.LastLoginAt = &at
+	}
+	return nil
+}
+
+// Put insere um usuario direto, para montar o cenario do teste.
+func (r *UserRepo) Put(u entity.User) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.byID[u.ID] = &u
+}
+
+// Get devolve o usuario como esta guardado agora.
+func (r *UserRepo) Get(id uuid.UUID) (entity.User, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	u, ok := r.byID[id]
+	if !ok {
+		return entity.User{}, false
+	}
+	return *u, true
+}
+
+// SessionRepo e um SessionRepository in-memory.
+type SessionRepo struct {
+	mu        sync.Mutex
+	byID      map[uuid.UUID]*entity.Session
+	users     *UserRepo
+	SlideHits int
+}
+
+func NewSessionRepo(users *UserRepo) *SessionRepo {
+	return &SessionRepo{byID: make(map[uuid.UUID]*entity.Session), users: users}
+}
+
+func (r *SessionRepo) Create(_ context.Context, s *entity.Session) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	clone := *s
+	r.byID[s.ID] = &clone
+	return nil
+}
+
+func (r *SessionRepo) FindByTokenHashWithUser(
+	ctx context.Context, tokenHash string,
+) (*entity.Session, *entity.User, error) {
+	r.mu.Lock()
+	var found *entity.Session
+	for _, s := range r.byID {
+		if s.TokenHash == tokenHash {
+			clone := *s
+			found = &clone
+			break
+		}
+	}
+	r.mu.Unlock()
+
+	if found == nil {
+		return nil, nil, derr.NotFound("sessao nao encontrada")
+	}
+	user, err := r.users.FindByID(ctx, found.UserID)
+	if err != nil {
+		// O join real nao filtra deleted_at; o middleware e que decide.
+		user, err = r.userIgnoringDeleted(found.UserID)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+	return found, user, nil
+}
+
+func (r *SessionRepo) userIgnoringDeleted(id uuid.UUID) (*entity.User, error) {
+	r.users.mu.Lock()
+	defer r.users.mu.Unlock()
+	if u, ok := r.users.byID[id]; ok {
+		clone := *u
+		return &clone, nil
+	}
+	return nil, derr.NotFound("usuario nao encontrado")
+}
+
+func (r *SessionRepo) Slide(_ context.Context, id uuid.UUID, expiresAt, lastUsedAt time.Time) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.SlideHits++
+	if s, ok := r.byID[id]; ok {
+		s.ExpiresAt = expiresAt
+		s.LastUsedAt = &lastUsedAt
+	}
+	return nil
+}
+
+func (r *SessionRepo) DeleteByTokenHash(_ context.Context, tokenHash string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for id, s := range r.byID {
+		if s.TokenHash == tokenHash {
+			delete(r.byID, id)
+		}
+	}
+	return nil
+}
+
+func (r *SessionRepo) DeleteByID(_ context.Context, id uuid.UUID) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.byID, id)
+	return nil
+}
+
+func (r *SessionRepo) DeleteAllForUserExcept(_ context.Context, userID, keep uuid.UUID) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for id, s := range r.byID {
+		if s.UserID == userID && id != keep {
+			delete(r.byID, id)
+		}
+	}
+	return nil
+}
+
+// Count devolve quantas sessoes existem.
+func (r *SessionRepo) Count() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.byID)
+}
+
+// CountForUser devolve quantas sessoes o usuario tem.
+func (r *SessionRepo) CountForUser(userID uuid.UUID) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	n := 0
+	for _, s := range r.byID {
+		if s.UserID == userID {
+			n++
+		}
+	}
+	return n
+}
+
+// Put insere uma sessao direto, para montar o cenario do teste.
+func (r *SessionRepo) Put(s entity.Session) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.byID[s.ID] = &s
+}
+
+// Compile-time: os dublês precisam satisfazer as interfaces de verdade.
+var (
+	_ repository.UserRepository    = (*UserRepo)(nil)
+	_ repository.SessionRepository = (*SessionRepo)(nil)
+)
