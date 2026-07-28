@@ -1,0 +1,169 @@
+// Command api sobe o servidor HTTP do planograma.
+//
+// O wiring e explicito, sem framework de injecao de dependencia: le config,
+// monta logger, abre o banco, registra rotas e serve.
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"os/signal"
+	"runtime/debug"
+	"syscall"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/rs/zerolog"
+	"gorm.io/gorm"
+
+	"planograma/backend/internal/handler"
+	"planograma/backend/internal/middleware"
+	"planograma/backend/internal/platform"
+)
+
+// Timeouts explicitos do servidor. Os defaults do net/http sao "sem limite", o
+// que basta para uma conexao ociosa segurar um goroutine para sempre.
+const (
+	readHeaderTimeout = 10 * time.Second
+	readTimeout       = 30 * time.Second
+	writeTimeout      = 30 * time.Second
+	idleTimeout       = 120 * time.Second
+	shutdownTimeout   = 15 * time.Second
+	bootTimeout       = 30 * time.Second
+)
+
+// version e sobrescrevivel por -ldflags; o commit vem do build info do Go.
+var version = "dev"
+
+func main() {
+	if err := run(); err != nil {
+		// O logger pode nao existir ainda (erro de config), por isso stderr cru.
+		fmt.Fprintf(os.Stderr, "fatal: %v\n", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	cfg, err := platform.LoadConfig(os.Getenv)
+	if err != nil {
+		return err
+	}
+
+	log := platform.NewLogger(cfg)
+	log.Info().
+		Str("env", cfg.Env).
+		Str("addr", cfg.Addr()).
+		Str("log_format", cfg.LogFormat).
+		Str("version", version).
+		Msg("iniciando api do planograma")
+
+	// Contexto cancelado no primeiro SIGINT/SIGTERM.
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	bootCtx, cancelBoot := context.WithTimeout(ctx, bootTimeout)
+	defer cancelBoot()
+
+	db, err := platform.OpenDB(bootCtx, cfg, log)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err := platform.CloseDB(db); err != nil {
+			log.Error().Err(err).Msg("falha ao fechar o pool do postgres")
+		}
+	}()
+
+	srv := &http.Server{
+		Addr:              cfg.Addr(),
+		Handler:           newRouter(cfg, log, db),
+		ReadHeaderTimeout: readHeaderTimeout,
+		ReadTimeout:       readTimeout,
+		WriteTimeout:      writeTimeout,
+		IdleTimeout:       idleTimeout,
+	}
+
+	return serve(ctx, srv, log)
+}
+
+// newRouter monta a cadeia de middlewares e as rotas.
+//
+// Ordem importa: RequestID primeiro (o logger precisa do id), Logger em seguida
+// (para registrar tambem os 500 gerados pelo Recovery), Recovery por ultimo,
+// mais perto do handler.
+func newRouter(cfg platform.Config, log zerolog.Logger, db *gorm.DB) http.Handler {
+	r := chi.NewRouter()
+
+	r.Use(middleware.RequestID)
+	r.Use(middleware.Logger(log))
+	r.Use(middleware.Recovery)
+
+	health := handler.NewHealthHandler(
+		func(ctx context.Context) error { return platform.Ping(ctx, db) },
+		buildInfo(),
+	)
+
+	r.Route("/api", func(api chi.Router) {
+		api.Get("/health", health.Health)
+		api.Get("/ready", health.Ready)
+		api.Get("/version", health.Version)
+	})
+
+	// cfg entra em uso na F2: CORS, rate limit, body limit e cookie de sessao.
+	return r
+}
+
+// serve sobe o servidor e faz shutdown gracioso no sinal.
+func serve(ctx context.Context, srv *http.Server, log zerolog.Logger) error {
+	errCh := make(chan error, 1)
+
+	go func() {
+		log.Info().Str("addr", srv.Addr).Msg("servidor http escutando")
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errCh <- fmt.Errorf("listen and serve: %w", err)
+			return
+		}
+		errCh <- nil
+	}()
+
+	select {
+	case err := <-errCh:
+		return err
+	case <-ctx.Done():
+		log.Info().Dur("timeout", shutdownTimeout).Msg("sinal recebido, encerrando")
+	}
+
+	// context.Background de proposito: o ctx do sinal ja esta cancelado, e
+	// herdar dele abortaria o shutdown na hora, sem drenar as requisicoes em
+	// voo. E exatamente o caso que o contextcheck nao consegue distinguir.
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+	defer cancel()
+
+	if err := srv.Shutdown(shutdownCtx); err != nil { //nolint:contextcheck // ver comentario acima
+		return fmt.Errorf("shutdown: %w", err)
+	}
+	log.Info().Msg("servidor encerrado")
+	return <-errCh
+}
+
+// buildInfo le a revisao do git que o `go build` embute automaticamente.
+func buildInfo() handler.BuildInfo {
+	info := handler.BuildInfo{Version: version, Commit: "unknown"}
+
+	bi, ok := debug.ReadBuildInfo()
+	if !ok {
+		return info
+	}
+	for _, setting := range bi.Settings {
+		switch setting.Key {
+		case "vcs.revision":
+			info.Commit = setting.Value
+		case "vcs.time":
+			info.CommitDate = setting.Value
+		}
+	}
+	return info
+}

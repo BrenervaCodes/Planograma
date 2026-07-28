@@ -1,0 +1,62 @@
+# Formato de configuracao do golangci-lint v2.
+version: "2"
+
+issues:
+  # Os defaults (50 por linter, 3 iguais) escondem achados: o `make lint` passa a
+  # reportar tudo de uma vez, em vez de revelar o resto a cada correcao.
+  max-issues-per-linter: 0
+  max-same-issues: 0
+
+linters:
+  default: none
+  enable:
+    - bodyclose
+    - contextcheck
+    - depguard
+    - errcheck
+    - errorlint
+    - gosec
+    - govet
+    - nilerr
+    - noctx
+    - rowserrcheck
+    - sqlclosecheck
+    - staticcheck
+
+  settings:
+    # Regra de dependencia da §4.1: handler -> service -> repository.
+    # domain e service nao conhecem transporte nem ORM.
+    depguard:
+      rules:
+        domain:
+          files:
+            - "**/internal/domain/**"
+          deny:
+            - pkg: gorm.io/gorm
+              desc: "domain nao conhece ORM; use as interfaces de repository"
+            - pkg: net/http
+              desc: "domain nao conhece transporte; erros viram HTTP em platform.WriteError"
+            - pkg: github.com/go-chi/chi/v5
+              desc: "domain nao conhece router"
+        service:
+          files:
+            - "**/internal/service/**"
+          deny:
+            - pkg: gorm.io/gorm
+              desc: "service fala com repository, nao com o ORM"
+            - pkg: net/http
+              desc: "service nao conhece transporte"
+
+  exclusions:
+    presets:
+      - std-error-handling
+    rules:
+      # Testes podem ignorar retorno e usar dados previsiveis.
+      - path: _test\.go
+        linters:
+          - errcheck
+          - gosec
+
+formatters:
+  enable:
+    - gofmt

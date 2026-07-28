@@ -1,0 +1,18 @@
+# Apenas Postgres. A API roda na maquina (make run / air), fora do compose.
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: planograma
+      POSTGRES_PASSWORD: dev_password
+      POSTGRES_DB: planograma_dev
+    ports: ["5432:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U planograma -d planograma_dev"]
+      interval: 5s
+      retries: 10
+
+volumes: { pgdata: {} }

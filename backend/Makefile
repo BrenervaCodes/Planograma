@@ -1,0 +1,107 @@
+SHELL := /bin/bash
+.DEFAULT_GOAL := help
+
+# .env e opcional: sem ele os defaults abaixo valem. `export` repassa tudo para
+# os recipes, que e como `go run` recebe a configuracao.
+-include .env
+export
+
+DB_HOST     ?= localhost
+DB_PORT     ?= 5432
+DB_USER     ?= planograma
+DB_PASSWORD ?= dev_password
+DB_NAME     ?= planograma_dev
+DB_SSL_MODE ?= disable
+
+DSN := postgres://$(DB_USER):$(DB_PASSWORD)@$(DB_HOST):$(DB_PORT)/$(DB_NAME)?sslmode=$(DB_SSL_MODE)
+
+GOBIN          := $(shell go env GOPATH)/bin
+GOOSE          := $(GOBIN)/goose
+GOLANGCI_LINT  := $(GOBIN)/golangci-lint
+MIGRATIONS_DIR := db/migrations
+COMPOSE        := docker compose
+
+.PHONY: help tools up down logs psql run build migrate migrate-down migrate-status \
+        db-reset db-seed admin test test-int lint fmt gen-secrets
+
+help: ## Lista os targets
+	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) \
+		| awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
+
+tools: ## Instala goose, golangci-lint e air em $(GOBIN)
+	go install github.com/pressly/goose/v3/cmd/goose@latest
+	go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest
+	go install github.com/air-verse/air@latest
+
+up: ## Sobe o Postgres
+	$(COMPOSE) up -d postgres
+
+down: ## Derruba o Postgres (mantem o volume)
+	$(COMPOSE) down
+
+logs: ## Segue o log do Postgres
+	$(COMPOSE) logs -f postgres
+
+psql: ## Abre um psql no banco de desenvolvimento
+	$(COMPOSE) exec postgres psql -U $(DB_USER) -d $(DB_NAME)
+
+run: ## Roda a API em modo desenvolvimento
+	go run -tags dev ./cmd/api
+
+build: ## Compila a API (sem -tags dev, de proposito)
+	go build -o bin/api ./cmd/api
+
+migrate: ## Aplica as migrations pendentes
+	$(GOOSE) -dir $(MIGRATIONS_DIR) postgres "$(DSN)" up
+
+migrate-down: ## Reverte a ultima migration
+	$(GOOSE) -dir $(MIGRATIONS_DIR) postgres "$(DSN)" down
+
+migrate-status: ## Mostra o estado das migrations
+	$(GOOSE) -dir $(MIGRATIONS_DIR) postgres "$(DSN)" status
+
+db-reset: ## Recria o banco do zero: drop, create, extensoes, migrations, seed
+	$(COMPOSE) exec -T postgres psql -U $(DB_USER) -d postgres \
+		-c 'DROP DATABASE IF EXISTS $(DB_NAME) WITH (FORCE)'
+	$(COMPOSE) exec -T postgres psql -U $(DB_USER) -d postgres \
+		-c 'CREATE DATABASE $(DB_NAME)'
+	@# O entrypoint do Postgres roda db/init apenas na criacao do volume, nunca de
+	@# novo. Sem reaplicar aqui, o CITEXT da migration 0001 falharia.
+	$(COMPOSE) exec -T postgres psql -U $(DB_USER) -d $(DB_NAME) \
+		-f /docker-entrypoint-initdb.d/01_extensions.sql
+	$(MAKE) migrate
+	$(MAKE) db-seed
+
+db-seed: ## (F7) Popula usuario admin e dados de demonstracao
+	@echo "db-seed chega na F7 (db/seed/ + cmd/cli). Nada a fazer."
+
+admin: ## (F3) Promove um usuario a admin: make admin EMAIL=x@y.com
+	@echo "admin chega na F3 (cmd/cli promote). Nada a fazer."
+
+test: ## Testes unitarios com detector de corrida
+	go test -race ./...
+
+test-int: ## (F9) Testes de integracao contra o Postgres real
+	go test -tags=integration ./test/integration/...
+
+lint: ## golangci-lint
+	$(GOLANGCI_LINT) run
+
+fmt: ## Formata e roda go vet
+	go fmt ./...
+	go vet ./...
+
+gen-secrets: ## Cria .env a partir do .env.example com SESSION_SECRET e PASSWORD_PEPPER reais
+	@set -euo pipefail; \
+	session=$$(openssl rand -hex 32); \
+	pepper=$$(openssl rand -hex 32); \
+	if [ -f .env ]; then \
+		echo ".env ja existe — nao vou sobrescrever. Cole estes valores:"; \
+		echo "SESSION_SECRET=$$session"; \
+		echo "PASSWORD_PEPPER=$$pepper"; \
+	else \
+		sed -e "s|^SESSION_SECRET=.*|SESSION_SECRET=$$session|" \
+		    -e "s|^PASSWORD_PEPPER=.*|PASSWORD_PEPPER=$$pepper|" \
+		    .env.example > .env; \
+		echo ".env criado com segredos novos."; \
+	fi
