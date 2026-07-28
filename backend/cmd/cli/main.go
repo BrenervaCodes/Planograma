@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -47,6 +48,7 @@ comandos:
   create-admin    --email <e> --password <p> [--name <n>]   cria um usuario com role admin
   promote         --email <e> --role <admin|editor|viewer>   troca a role de um usuario
   reset-password  --email <e> [--password <p>]              define senha nova e derruba as sessoes
+  seed            [--email <e>] [--password <p>]            cria o admin de dev e os dados de demonstracao
 
 Sem --password no reset, uma senha e gerada e impressa.`
 }
@@ -65,6 +67,8 @@ func run(args []string) error {
 		return cmdPromote(rest)
 	case "reset-password":
 		return cmdResetPassword(rest)
+	case "seed":
+		return cmdSeed(rest)
 	case "-h", "--help", "help":
 		fmt.Println(usage())
 		return nil
@@ -78,7 +82,67 @@ type app struct {
 	auth  *service.AuthService
 	users *service.UserService
 	db    *gorm.DB
+	cfg   platform.Config
 	log   zerolog.Logger
+}
+
+// demoDataPath e o SQL de demonstracao, relativo a raiz do modulo. Fica em arquivo, e
+// nao embutido no Go, para dar para editar sem recompilar.
+const demoDataPath = "db/seed/01_demo.sql"
+
+// expectedSeedStatements trava a contagem de comandos do arquivo de seed.
+//
+// Existe porque a falha que isto pega e **silenciosa**: um comando engolido pelo
+// parser vira "seed aplicado com sucesso" e um ambiente de dev pela metade. Ao
+// adicionar comando no arquivo, ajuste aqui.
+const expectedSeedStatements = 9
+
+// applyDemoData roda o SQL de demonstracao. Idempotente: o proprio arquivo usa
+// `WHERE NOT EXISTS`.
+//
+// Devolve quantos comandos rodaram e quantas linhas entraram — os dois, porque a
+// contagem de comandos sozinha nao distingue "ja estava tudo la" de "o parser comeu
+// um comando".
+func (a *app) applyDemoData(ctx context.Context) (statements int, rows int64, err error) {
+	raw, readErr := os.ReadFile(demoDataPath)
+	if readErr != nil {
+		return 0, 0, fmt.Errorf("ler %s (rode a partir da pasta backend/): %w", demoDataPath, readErr)
+	}
+
+	for _, stmt := range splitSQL(string(raw)) {
+		res := a.db.WithContext(ctx).Exec(stmt)
+		if res.Error != nil {
+			return statements, rows, fmt.Errorf("aplicar dados de demonstracao: %w", res.Error)
+		}
+		statements++
+		rows += res.RowsAffected
+	}
+	return statements, rows, nil
+}
+
+// splitSQL separa os comandos do arquivo de seed.
+//
+// Tira os comentarios de linha **antes** de dividir por `;`. Dividir primeiro e
+// descartar o bloco que comeca com `--` engole o comando que vem depois do
+// comentario — e foi exatamente o que aconteceu na primeira versao disto: dois
+// INSERT desapareceram e o comando reportou sucesso.
+func splitSQL(raw string) []string {
+	var clean strings.Builder
+	for _, line := range strings.Split(raw, "\n") {
+		if trimmed := strings.TrimSpace(line); strings.HasPrefix(trimmed, "--") {
+			continue
+		}
+		clean.WriteString(line)
+		clean.WriteString("\n")
+	}
+
+	var out []string
+	for _, stmt := range strings.Split(clean.String(), ";") {
+		if trimmed := strings.TrimSpace(stmt); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	return out
 }
 
 func newApp(ctx context.Context) (*app, func(), error) {
@@ -119,6 +183,7 @@ func newApp(ctx context.Context) (*app, func(), error) {
 		}),
 		users: service.NewUserService(users, userStores, hasher, log),
 		db:    db,
+		cfg:   cfg,
 		log:   log,
 	}, cleanup, nil
 }
@@ -235,6 +300,75 @@ func cmdResetPassword(args []string) error {
 		}
 		return nil
 	})
+}
+
+// cmdSeed prepara o ambiente de desenvolvimento: o admin que o DEV_AUTO_LOGIN usa e
+// alguns dados de demonstracao.
+//
+// O admin nasce com role **admin** e escopo total. O default de registro e `viewer`,
+// que nao escreve nada — um seed que criasse viewer daria um ambiente onde nada
+// funciona e a causa nao e obvia.
+func cmdSeed(args []string) error {
+	fs := flag.NewFlagSet("seed", flag.ContinueOnError)
+	email := fs.String("email", "", "e-mail do admin; default: DEV_SEED_ADMIN_EMAIL")
+	password := fs.String("password", "", "senha do admin; default: DEV_SEED_ADMIN_PASSWORD")
+	if err := fs.Parse(args); err != nil {
+		return fmt.Errorf("flags de seed: %w", err)
+	}
+
+	return withApp(func(ctx context.Context, a *app) error {
+		adminEmail := firstNonEmpty(*email, a.cfg.DevSeedAdminEmail)
+		adminPassword := firstNonEmpty(*password, a.cfg.DevSeedAdminPassword)
+
+		if adminEmail == "" {
+			return errors.New("seed exige --email ou DEV_SEED_ADMIN_EMAIL")
+		}
+		if adminPassword == "" {
+			return errors.New("seed exige --password ou DEV_SEED_ADMIN_PASSWORD (minimo 12 caracteres)")
+		}
+
+		// Mesmo caminho de criacao da API, e depois promove. Duplicar o hashing aqui
+		// e como o seed e o registro divergem.
+		user, err := a.auth.Register(ctx, service.RegisterInput{
+			Name: "Admin de Desenvolvimento", Email: adminEmail, Password: adminPassword,
+		})
+		switch {
+		case err == nil:
+			fmt.Printf("usuario criado: %s\n", user.Email)
+		case errors.Is(err, derr.ErrConflict):
+			fmt.Printf("usuario %s ja existe\n", service.NormalizeEmail(adminEmail))
+		default:
+			return err
+		}
+
+		admin, err := a.users.SetRole(ctx, adminEmail, authz.RoleAdmin)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("admin pronto: %s (role=%s, scope_all_stores=%t)\n",
+			admin.Email, admin.Role, admin.ScopeAllStores)
+
+		statements, rows, err := a.applyDemoData(ctx)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("dados de demonstracao: %d comando(s), %d linha(s) inserida(s)\n", statements, rows)
+		if statements != expectedSeedStatements {
+			return fmt.Errorf(
+				"o seed rodou %d comandos, esperava %d — o arquivo %s mudou ou o parser comeu algo",
+				statements, expectedSeedStatements, demoDataPath)
+		}
+		return nil
+	})
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, v := range values {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
 }
 
 // generatePassword devolve uma senha aleatoria acima do minimo de 12 caracteres.

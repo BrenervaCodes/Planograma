@@ -7,7 +7,7 @@ Módulo Go: **`planograma/backend`**. O remote do repositório é
 `github.com/BrenervaCodes/Projeto_Planograma`, mas o path canônico foi trocado pelo fallback
 do §3 do `PLANEJAMENTO.md` — ver `DECISIONS.md`.
 
-## Estado atual: F6 concluída
+## Estado atual: F7 concluída
 
 | Fase | O que entrou |
 |---|---|
@@ -18,11 +18,10 @@ do §3 do `PLANEJAMENTO.md` — ver `DECISIONS.md`.
 | **F4** | CRUD de `stores`, `equipment` e `products` — listagem com `order`/`limit`/`q`/filtros **no banco**, `PATCH` com `null` explícito apagando o campo, `version`/`updated_by` em toda escrita, `DELETE` com contagem de dependência → 409 ou soft delete, escopo por loja aplicado em `stores` |
 | **F5** | Upload de arquivo em disco: content-type por magic bytes, `storage_key` gerada pelo servidor, checksum sha256, limite de corpo por rota, `GET` autenticado com stream, `DELETE` por dono ou admin |
 | **F6** | CRUD de `planograms` com `layout_data` em JSONB (aceita objeto e string, devolve **objeto**), `store_id`/`equipment_id` validados contra o escopo do ator, validação mínima de shape do layout, hard delete |
+| **F7** | `DEV_AUTO_LOGIN` atrás de build tag, config, ruído e teste; `db/seed/` + `make db-seed`; `Dockerfile` |
 
-**Pendente (fases seguintes, na ordem):** F7 `DEV_AUTO_LOGIN` · F8 telas de login/registro ·
-F9 testes de integração e CI.
+**Pendente (fases seguintes, na ordem):** F8 telas de login/registro · F9 testes de integração e CI.
 
-`DEV_AUTO_LOGIN` continua sem efeito: o bypass e as quatro travas dele são a F7.
 `products.photo_file_id` existe no schema mas **não é gravável pela API**: o front põe a URL
 devolvida pelo upload em `products.photo`, que é o que `<img src>` consome — ligar os dois campos
 não estava no plano.
@@ -99,6 +98,69 @@ curl -i -b j -X POST localhost:8080/api/auth/change-password \
 
 curl -i -b j -X POST localhost:8080/api/auth/logout   # 204
 ```
+
+## `DEV_AUTO_LOGIN` (F7) — atalho de desenvolvimento
+
+Entra na plataforma **sem passar pela tela de login**. É útil no dia a dia e é
+perigoso por definição, então está atrás de **quatro travas**:
+
+**1. Build tag: o código não existe no binário de entrega.**
+`internal/middleware/devauth_on.go` tem `//go:build dev`; `devauth_off.go` tem `//go:build !dev` e é
+um no-op. `make run` usa `-tags dev`; `make build` e o `Dockerfile` **não**. Não é "desligado por
+config" — o corpo do bypass não está no binário, então config errada, variável vazada ou deploy
+trocado não ligam o que não foi compilado. Um teste lê o `Makefile` e o `Dockerfile` e falha se a
+tag aparecer no build de entrega.
+
+**2. A config recusa subir.** Com `DEV_AUTO_LOGIN` preenchido, `HTTP_HOST` tem que ser loopback
+(`127.0.0.1`, `::1`, `localhost`) — senão o bypass estaria exposto à rede. E `ENV=production` com a
+variável preenchida também recusa. As duas checagens valem **mesmo no build sem a tag**, onde a
+variável é inerte: se ela aparece no ambiente de um binário de produção, isso é configuração errada
+e o lugar de descobrir é o boot.
+
+**3. Ruído.** `WARN` em toda inicialização (`AUTENTICACAO DESABILITADA: sessão fixa para <email>`) e
+header `X-Dev-Auto-Login: <email>` na resposta em que o bypass disparou.
+
+**4. Teste no build default.** `internal/middleware/devauth_off_test.go` roda **sem** tags e verifica
+que uma rota protegida sem cookie responde 401 com `DEV_AUTO_LOGIN` preenchido. Se ele falhar, o
+binário de produção autentica sem credencial. `make test-dev` roda a suíte com a tag e exercita o
+bypass.
+
+### Como se comporta
+
+```bash
+make db-seed                 # cria o admin de DEV_SEED_ADMIN_EMAIL, com role admin
+# .env: DEV_AUTO_LOGIN=dev@planograma.local
+make run                     # go run -tags dev ./cmd/api
+
+curl -i localhost:8080/api/auth/me     # 200, sem cookie prévio
+                                       # X-Dev-Auto-Login: dev@planograma.local
+```
+
+- **Dispara apenas nas rotas que exigem sessão**, e só quando não há sessão válida. Sessão real
+  sempre vence, e um login real **não** carrega o header. Em `/api/auth/login` o bypass não entra:
+  ali ele criaria uma sessão a cada tentativa e marcaria um login real como bypass.
+- **Cria uma sessão real** (linha em `sessions` + `Set-Cookie`) e injeta o cookie na própria
+  requisição, para o middleware de sessão seguir o **mesmo caminho de produção** — não injeta ator
+  direto no contexto.
+- **Cookie inválido é substituído.** Sessão de dev expirada não trava você em 401 até limpar o
+  navegador.
+- **`logout` grava `dev_no_auto_login=1` (1 h)** e o bypass respeita. Sem isso o logout recriaria a
+  sessão na hora e a tela de login nunca apareceria. No build sem a tag esse cookie não é gravado.
+- **E-mail inexistente falha no boot**, com a mensagem apontando `make db-seed`. Não cria usuário em
+  silêncio: um admin não pode nascer de uma variável de ambiente.
+
+### `make db-seed`
+
+Cria o admin de `DEV_SEED_ADMIN_EMAIL`/`DEV_SEED_ADMIN_PASSWORD` com role **admin** e escopo total
+(o default de registro é `viewer`, que não escreve nada — um seed que criasse viewer daria um
+ambiente onde nada funciona e a causa não é óbvia), e aplica `db/seed/01_demo.sql` com duas lojas,
+dois equipamentos, quatro produtos e um planograma. É **idempotente**: rodar duas vezes não duplica.
+
+O usuário passa pelo mesmo caminho de criação da API (`Register` + `promote`), e não por SQL —
+duplicar o hashing aqui é como o seed e o registro divergem.
+
+O comando **confere a contagem de statements** do arquivo de seed. Parece paranoia, mas a falha que
+isso pega é silenciosa: a primeira versão do runner engoliu dois `INSERT` e reportou sucesso.
 
 ## Endpoints da F6 (planogramas)
 

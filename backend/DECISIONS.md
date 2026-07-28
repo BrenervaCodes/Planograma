@@ -321,3 +321,39 @@ Uma linha por decisão, com o motivo. Só entra aqui o que o planejamento não e
   ficou dessincronizado quando o `HardDelete` entrou — o teste passou medindo a coisa errada até eu
   corrigir. Está comentado no arquivo: o que protege de verdade é a validação por `curl` de cada fase
   e os testes de integração da F9.
+
+## F7
+
+- **A trava 3 diz "header em toda resposta", o aceite diz "login real → header ausente".** Segui o
+  aceite: o header aparece na resposta em que o bypass **disparou**. Ele continua servindo de ruído,
+  sem mentir sobre um login real.
+- **O bypass entra só nas rotas que exigem sessão**, aplicado pela tabela de rotas e não por
+  `r.Use` global. Descoberto na validação por `curl`: montado globalmente, ele disparava em
+  `POST /api/auth/login`, criando uma sessão inútil a cada tentativa e marcando um login **real**
+  com `X-Dev-Auto-Login` — exatamente o que o aceite proíbe.
+- **`replaceRequestSessionCookie` em vez de `r.AddCookie`.** `AddCookie` concatena no header e
+  `r.Cookie` devolve a **primeira** ocorrência; com um cookie velho presente, o valor inválido
+  vencia o token novo e o bypass parecia não funcionar depois de a sessão de dev expirar. Pego por
+  teste.
+- **Cookie de sessão inválido é substituído pelo bypass**, não respeitado. O plano diz "dispara
+  apenas quando não há cookie de sessão válido" — ler "válido" ao pé da letra exige checar validade,
+  e é o que faz um cookie velho não travar o dev em 401 para sempre.
+- **A trava 2 vale mesmo no build sem a tag.** A variável é inerte ali, mas a presença dela no
+  ambiente de um binário de produção é configuração errada, e o boot é o lugar de descobrir.
+- **`DevSessionStarter` fala só em tipos primitivos** (`uuid`, `string`, `time`), para o middleware
+  não importar `service` e a mesma interface servir aos dois builds. O adaptador
+  (`service.DevSessionAdapter`) usa o **mesmo** `AuthService` de produção: o bypass não tem caminho
+  de sessão próprio.
+- **`DevAutoLoginCompiled` é constante**, não variável: em build de produção o compilador elimina o
+  bloco de validação do e-mail e o `WARN` inteiro.
+- **`make lint` roda duas vezes, a segunda com `--build-tags dev`.** Sem isso `devauth_on.go` nunca
+  seria lintado — e a primeira passada com a tag já encontrou um achado real de `gosec` naquele
+  arquivo.
+- **O `Dockerfile` foi criado nesta fase.** O §4 o lista e a trava 1 depende dele, mas nenhuma fase
+  anterior pedia. Sem `-tags dev`, `CGO_ENABLED=0`, `-trimpath`, usuário não-root e sem `.env` na
+  imagem. Um teste lê o arquivo e falha se a tag aparecer numa linha de comando (comentário que
+  *menciona* a regra é desejável e não quebra o teste).
+- **O runner do seed valida a contagem de statements.** A primeira versão dividia o SQL por `;`
+  antes de tirar comentários, então descartava o bloco que *começava* com `--` junto com o comando
+  que vinha depois: dois `INSERT` desapareceram e o comando reportou sucesso. A contagem travada
+  transforma essa classe de falha silenciosa em erro.

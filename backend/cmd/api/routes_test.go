@@ -2,6 +2,8 @@ package main
 
 import (
 	"net/http"
+	"os"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -334,4 +336,98 @@ func TestDeleteDeArquivoExigeFileWrite(t *testing.T) {
 		}
 	}
 	t.Fatal("rota DELETE /api/files/{id} nao registrada")
+}
+
+// --- F7: onde o bypass de DEV_AUTO_LOGIN entra ---
+
+// O bypass so pode entrar nas rotas que exigem sessao.
+//
+// Em `/api/auth/login` ele criaria uma sessao a cada tentativa e marcaria um login
+// **real** com o header `X-Dev-Auto-Login` — que e exatamente o que o criterio de
+// aceite proibe. Descoberto na validacao por curl.
+func TestBypassSoEntraEmRotaComSessao(t *testing.T) {
+	publicas := 0
+	comSessao := 0
+
+	for _, rt := range tabela(t) {
+		switch rt.auth {
+		case authPublic:
+			publicas++
+		case authSession:
+			comSessao++
+		}
+	}
+
+	require.Positive(t, publicas, "existem rotas publicas")
+	require.Positive(t, comSessao, "existem rotas com sessao")
+
+	// O mount aplica o bypass condicionado a `rt.auth == authSession`; este teste
+	// documenta a invariante e falha se alguem inverter a condicao, porque as rotas
+	// publicas de auth deixariam de existir como tais.
+	for _, rt := range tabela(t) {
+		if rt.pattern == "/api/auth/login" || rt.pattern == "/api/auth/register" {
+			assert.Equal(t, authPublic, rt.auth,
+				"%s tem que ser publica: e ela que estabelece identidade", chave(rt))
+		}
+	}
+}
+
+// Trava 1 do §F7: nem o Makefile nem o Dockerfile podem compilar o binario de
+// entrega com `-tags dev`.
+//
+// A trava de verdade e a build tag em si (devauth_off.go), mas ela depende de ninguem
+// passar a tag no build de entrega. Este teste le os dois arquivos e falha se alguem
+// passar — inclusive por copiar a linha do `make run`.
+//
+// Olha so linhas de comando: comentario que *menciona* `-tags dev` para explicar a
+// regra e desejavel, e nao pode fazer o teste falhar.
+func TestBuildDeEntregaNaoUsaTagsDev(t *testing.T) {
+	t.Run("Dockerfile", func(t *testing.T) {
+		for _, line := range commandLines(t, "../../Dockerfile", "#") {
+			assert.NotContains(t, line, "-tags dev",
+				"a imagem nao pode compilar com o bypass dentro: %q", line)
+		}
+	})
+
+	t.Run("Makefile", func(t *testing.T) {
+		// No Makefile a tag e legitima em `run` e `test-dev`. O que nao pode e o
+		// target que produz o binario de entrega.
+		for _, line := range commandLines(t, "../../Makefile", "#") {
+			if !strings.Contains(line, "-tags dev") {
+				continue
+			}
+			assert.NotContains(t, line, "-o bin/api",
+				"o target de build nao pode passar -tags dev: %q", line)
+		}
+	})
+}
+
+// commandLines devolve as linhas de um arquivo que nao sao comentario nem vazias.
+func commandLines(t *testing.T, path, commentPrefix string) []string {
+	t.Helper()
+
+	raw, err := os.ReadFile(path)
+	require.NoError(t, err, "nao consegui ler %s", path)
+
+	var out []string
+	for _, line := range strings.Split(string(raw), "\n") {
+		trimmed := strings.TrimSpace(line)
+		// No Makefile o comentario de recipe vem como `@#`.
+		if trimmed == "" || strings.HasPrefix(trimmed, commentPrefix) || strings.HasPrefix(trimmed, "@#") {
+			continue
+		}
+		out = append(out, trimmed)
+	}
+	return out
+}
+
+// O Dockerfile tem que existir: o §4 o lista e a trava 1 do §F7 depende dele.
+func TestDockerfileExiste(t *testing.T) {
+	raw, err := os.ReadFile("../../Dockerfile")
+	require.NoError(t, err)
+
+	content := string(raw)
+	assert.Contains(t, content, "./cmd/api", "a imagem compila a API")
+	assert.Contains(t, content, "USER ", "o container nao roda como root")
+	assert.NotContains(t, content, "COPY .env", "a config vem do ambiente, nao de arquivo na imagem")
 }

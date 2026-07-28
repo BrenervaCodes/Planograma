@@ -101,6 +101,11 @@ func (h *AuthHandler) Logout(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	middleware.ClearSessionCookie(w, h.cookieSecure)
+	// Suspende o bypass de DEV_AUTO_LOGIN por um tempo. No build sem `-tags dev` esta
+	// chamada e um no-op que o compilador remove: sem isso, o bypass recriaria a
+	// sessao na proxima requisicao e a tela de login nunca apareceria.
+	middleware.DevOptOutOnLogout(w, h.cookieSecure)
+
 	platform.WriteJSON(w, r, http.StatusNoContent, nil)
 }
 

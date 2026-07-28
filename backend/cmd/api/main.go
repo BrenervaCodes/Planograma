@@ -22,6 +22,7 @@ import (
 	"planograma/backend/internal/crypto"
 	"planograma/backend/internal/domain/derr"
 	"planograma/backend/internal/domain/entity"
+	"planograma/backend/internal/domain/repository"
 	"planograma/backend/internal/handler"
 	"planograma/backend/internal/middleware"
 	"planograma/backend/internal/platform"
@@ -83,7 +84,7 @@ func run() error {
 		}
 	}()
 
-	router, err := newRouter(cfg, log, db)
+	router, err := newRouter(cfg, log, db, bootCtx)
 	if err != nil {
 		return err
 	}
@@ -105,7 +106,7 @@ func run() error {
 // Ordem importa: RequestID primeiro (o logger precisa do id), RealIP em seguida
 // (logger e rate limit leem o IP resolvido), Logger depois — para registrar
 // tambem os 500 gerados pelo Recovery —, e Recovery mais perto do handler.
-func newRouter(cfg platform.Config, log zerolog.Logger, db *gorm.DB) (http.Handler, error) {
+func newRouter(cfg platform.Config, log zerolog.Logger, db *gorm.DB, bootCtx context.Context) (http.Handler, error) {
 	hasher, err := crypto.NewHasher(cfg.PasswordPepper)
 	if err != nil {
 		return nil, fmt.Errorf("montar hasher de senha: %w", err)
@@ -159,6 +160,11 @@ func newRouter(cfg platform.Config, log zerolog.Logger, db *gorm.DB) (http.Handl
 		),
 	}
 
+	devAuto, err := devAutoLoginMiddleware(bootCtx, cfg, log, authService, sessions)
+	if err != nil {
+		return nil, err
+	}
+
 	r := chi.NewRouter()
 
 	r.Use(middleware.RequestID)
@@ -188,6 +194,7 @@ func newRouter(cfg platform.Config, log zerolog.Logger, db *gorm.DB) (http.Handl
 		globalLimiter: globalLimiter,
 		authLimiter:   authLimiter,
 		jsonBodyLimit: cfg.MaxJSONBodyBytes,
+		devAutoLogin:  devAuto,
 		requireSession: middleware.Session(sessions, userStores, middleware.SessionOptions{
 			TTL:          cfg.SessionTTL,
 			CookieSecure: cfg.CookieSecure,
@@ -195,6 +202,36 @@ func newRouter(cfg platform.Config, log zerolog.Logger, db *gorm.DB) (http.Handl
 	})
 
 	return r, nil
+}
+
+// devAutoLoginMiddleware monta o bypass de desenvolvimento, ou um no-op.
+//
+// Trava 3 (ruido) e a validacao do e-mail no boot ficam aqui. Em build sem
+// `-tags dev`, DevAutoLoginCompiled e uma constante false e o compilador elimina o
+// bloco inteiro — nem a validacao nem o WARN existem no binario de producao.
+func devAutoLoginMiddleware(
+	ctx context.Context, cfg platform.Config, log zerolog.Logger,
+	auth *service.AuthService, sessions repository.SessionRepository,
+) (func(http.Handler) http.Handler, error) {
+	starter := service.NewDevSessionAdapter(auth, sessions, nil)
+	opts := middleware.DevAutoLoginOptions{Email: cfg.DevAutoLogin, CookieSecure: cfg.CookieSecure}
+
+	if middleware.DevAutoLoginCompiled && cfg.DevAutoLogin != "" {
+		// E-mail inexistente **falha no boot**, com a mensagem apontando o caminho.
+		// Criar o usuario em silencio seria pior: um admin nasceria de uma variavel de
+		// ambiente.
+		if _, err := starter.UserIDByEmail(ctx, cfg.DevAutoLogin); err != nil {
+			return nil, fmt.Errorf(
+				"DEV_AUTO_LOGIN=%q: usuario nao existe no banco. Rode `make db-seed` (ou apague a variavel): %w",
+				cfg.DevAutoLogin, err)
+		}
+
+		log.Warn().
+			Str("email", cfg.DevAutoLogin).
+			Msg("AUTENTICACAO DESABILITADA: sessao fixa para " + cfg.DevAutoLogin)
+	}
+
+	return middleware.DevAutoLogin(starter, opts), nil
 }
 
 // serve sobe o servidor e faz shutdown gracioso no sinal.

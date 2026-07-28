@@ -22,7 +22,7 @@ MIGRATIONS_DIR := db/migrations
 COMPOSE        := docker compose
 
 .PHONY: help tools up down logs psql run build migrate migrate-down migrate-status \
-        db-reset db-seed admin test test-int lint fmt gen-secrets
+        db-reset db-seed admin create-admin reset-password test test-dev test-int lint fmt gen-secrets
 
 help: ## Lista os targets
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) \
@@ -72,8 +72,8 @@ db-reset: ## Recria o banco do zero: drop, create, extensoes, migrations, seed
 	$(MAKE) migrate
 	$(MAKE) db-seed
 
-db-seed: ## (F7) Popula usuario admin e dados de demonstracao
-	@echo "db-seed chega na F7 (db/seed/). Nada a fazer."
+db-seed: ## Cria o admin de dev (DEV_SEED_ADMIN_*) e os dados de demonstracao
+	go run ./cmd/cli seed
 
 admin: ## Promove um usuario a admin: make admin EMAIL=x@y.com
 	@test -n "$(EMAIL)" || { echo "uso: make admin EMAIL=x@y.com"; exit 1; }
@@ -90,11 +90,17 @@ reset-password: ## Troca a senha e derruba as sessoes: make reset-password EMAIL
 test: ## Testes unitarios com detector de corrida
 	go test -race ./...
 
+test-dev: ## Testes com -tags dev, que exercitam o bypass do DEV_AUTO_LOGIN
+	go test -race -tags dev ./...
+
 test-int: ## (F9) Testes de integracao contra o Postgres real
 	go test -tags=integration ./test/integration/...
 
-lint: ## golangci-lint
+lint: ## golangci-lint nos dois builds (com e sem -tags dev)
 	$(GOLANGCI_LINT) run
+	@# O codigo atras de `-tags dev` nao entra no run default: sem esta segunda
+	@# passada, devauth_on.go nunca seria lintado.
+	$(GOLANGCI_LINT) run --build-tags dev
 
 fmt: ## Formata e roda go vet
 	go fmt ./...

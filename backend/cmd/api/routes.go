@@ -169,6 +169,8 @@ type routeDeps struct {
 	globalLimiter  *middleware.Limiter
 	authLimiter    *middleware.Limiter
 	requireSession func(http.Handler) http.Handler
+	// devAutoLogin e o bypass de DEV_AUTO_LOGIN, ou um no-op no build de producao.
+	devAutoLogin func(http.Handler) http.Handler
 	// jsonBodyLimit e o limite default de corpo, usado por toda rota que nao pede
 	// outro.
 	jsonBodyLimit int64
@@ -194,6 +196,15 @@ func mount(r chi.Router, routes []route, deps routeDeps) {
 			chain = append(chain, middleware.RateLimit(deps.authLimiter, "auth"))
 		}
 		if rt.auth == authSession {
+			// O bypass entra so nas rotas que exigem sessao, e imediatamente antes
+			// do middleware de sessao.
+			//
+			// Fora daqui ele nao faz sentido e faz mal: em `/api/auth/login` criaria
+			// uma sessao a cada tentativa e marcaria um login **real** com o header
+			// `X-Dev-Auto-Login`, que e justamente o que o criterio de aceite proibe.
+			if deps.devAutoLogin != nil {
+				chain = append(chain, deps.devAutoLogin)
+			}
 			chain = append(chain, deps.requireSession)
 		}
 		// Depois de requireSession, sempre: sem ator no contexto o RequirePerm

@@ -16,6 +16,10 @@ import (
 // caso, o processo inteiro.
 func Recovery(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// O logger e derivado antes do defer: dentro dele, re-derivar do contexto
+		// esconde a dependencia e o contextcheck reclama com razao.
+		log := zerolog.Ctx(r.Context())
+
 		defer func() {
 			rec := recover()
 			if rec == nil {
@@ -27,7 +31,7 @@ func Recovery(next http.Handler) http.Handler {
 				panic(rec)
 			}
 
-			zerolog.Ctx(r.Context()).Error().
+			log.Error().
 				Interface("panic", rec).
 				Bytes("stack", debug.Stack()).
 				Msg("panic recuperado no handler")

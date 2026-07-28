@@ -280,3 +280,69 @@ func TestDBConfig_DSN(t *testing.T) {
 		"postgres://planograma:dev_password@localhost:5432/planograma_dev?sslmode=disable",
 		cfg.DB.DSN())
 }
+
+// --- F7: travas do DEV_AUTO_LOGIN ---
+
+// Trava 2 do §F7: com o bypass pedido, o bind tem que ser loopback.
+//
+// Vale mesmo no build sem `-tags dev`, onde a variavel e inerte: se ela aparece no
+// ambiente de um binario de producao, isso e configuracao errada e o lugar de
+// descobrir e o boot.
+func TestLoadConfig_DevAutoLoginExigeLoopback(t *testing.T) {
+	aceitos := []string{"127.0.0.1", "::1", "localhost"}
+	for _, host := range aceitos {
+		t.Run("aceita "+host, func(t *testing.T) {
+			env := validEnv()
+			env["HTTP_HOST"] = host
+			env["DEV_AUTO_LOGIN"] = "dev@planograma.local"
+
+			cfg, err := platform.LoadConfig(getenvFrom(env))
+			require.NoError(t, err)
+			assert.Equal(t, "dev@planograma.local", cfg.DevAutoLogin)
+		})
+	}
+
+	recusados := []string{"0.0.0.0", "192.168.1.10", "10.0.0.5", "api.exemplo.com"}
+	for _, host := range recusados {
+		t.Run("recusa "+host, func(t *testing.T) {
+			env := validEnv()
+			env["HTTP_HOST"] = host
+			env["DEV_AUTO_LOGIN"] = "dev@planograma.local"
+
+			_, err := platform.LoadConfig(getenvFrom(env))
+			require.Error(t, err, "bind %s expoe o bypass para a rede", host)
+			assert.Contains(t, err.Error(), "DEV_AUTO_LOGIN exige HTTP_HOST em loopback")
+		})
+	}
+}
+
+// Sem a variavel, o bind pode ser qualquer um.
+func TestLoadConfig_SemDevAutoLoginBindLivre(t *testing.T) {
+	env := validEnv()
+	env["HTTP_HOST"] = "0.0.0.0"
+
+	cfg, err := platform.LoadConfig(getenvFrom(env))
+	require.NoError(t, err)
+	assert.Empty(t, cfg.DevAutoLogin)
+}
+
+// As duas travas de config se acumulam num relatorio so.
+func TestLoadConfig_ProducaoComDevAutoLoginAcumulaOsErros(t *testing.T) {
+	env := validEnv()
+	env["ENV"] = "production"
+	env["HTTP_HOST"] = "0.0.0.0"
+	env["DEV_AUTO_LOGIN"] = "dev@planograma.local"
+	env["COOKIE_SECURE"] = "true"
+	env["DB_SSL_MODE"] = "require"
+	env["LOG_FORMAT"] = "json"
+	env["PUBLIC_BASE_URL"] = "https://planograma.example.com"
+
+	_, err := platform.LoadConfig(getenvFrom(env))
+	require.Error(t, err)
+
+	ce, ok := platform.AsConfigError(err)
+	require.True(t, ok)
+	joined := strings.Join(ce.Problems, "\n")
+	assert.Contains(t, joined, "DEV_AUTO_LOGIN exige HTTP_HOST em loopback")
+	assert.Contains(t, joined, "ENV=production exige DEV_AUTO_LOGIN vazio")
+}

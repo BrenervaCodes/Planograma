@@ -186,12 +186,41 @@ func LoadConfig(getenv Getenv) (Config, error) {
 		l.fail("PUBLIC_BASE_URL=%q precisa comecar com http:// ou https://", cfg.PublicBaseURL)
 	}
 
+	cfg.checkDevAutoLogin(l)
 	cfg.checkProduction(l)
 
 	if len(l.problems) > 0 {
 		return Config{}, &ConfigError{Problems: l.problems}
 	}
 	return cfg, nil
+}
+
+// checkDevAutoLogin e a trava 2 do §F7: com o bypass pedido, o bind tem que ser
+// loopback.
+//
+// Vale mesmo em build sem `-tags dev`, onde a variavel e inerte: se ela aparece no
+// ambiente de um binario de producao, isso e configuracao errada e o lugar de
+// descobrir e o boot — nao um incidente.
+func (c Config) checkDevAutoLogin(l *loader) {
+	if c.DevAutoLogin == "" {
+		return
+	}
+	if !isLoopback(c.HTTPHost) {
+		l.fail("DEV_AUTO_LOGIN exige HTTP_HOST em loopback (127.0.0.1, ::1 ou localhost); recebido %q",
+			c.HTTPHost)
+	}
+}
+
+// isLoopback diz se o bind so aceita conexao da propria maquina.
+func isLoopback(host string) bool {
+	if host == "localhost" || host == "" {
+		return true
+	}
+	addr, err := netip.ParseAddr(host)
+	if err != nil {
+		return false
+	}
+	return addr.IsLoopback()
 }
 
 // IsProduction diz se as travas de producao valem.
