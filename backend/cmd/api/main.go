@@ -27,6 +27,7 @@ import (
 	"planograma/backend/internal/platform"
 	"planograma/backend/internal/repository/postgres"
 	"planograma/backend/internal/service"
+	"planograma/backend/internal/storage"
 )
 
 // Timeouts explicitos do servidor. Os defaults do net/http sao "sem limite", o
@@ -120,6 +121,14 @@ func newRouter(cfg platform.Config, log zerolog.Logger, db *gorm.DB) (http.Handl
 	})
 	userService := service.NewUserService(users, userStores, hasher, log)
 
+	fileStore, err := storage.NewFS(cfg.UploadDir)
+	if err != nil {
+		return nil, err
+	}
+	log.Info().Str("upload_dir", fileStore.Root()).Msg("storage de arquivos em disco")
+	fileService := service.NewFileService(
+		postgres.NewFileRepository(db), fileStore, cfg.PublicBaseURL, log, nil)
+
 	storeService := service.NewStoreService(
 		postgres.NewResourceRepository[entity.Store](db, entity.StoreSpec), log)
 	equipmentService := service.NewEquipmentService(
@@ -133,6 +142,7 @@ func newRouter(cfg platform.Config, log zerolog.Logger, db *gorm.DB) (http.Handl
 	appHandlers := handlers{
 		auth:      handler.NewAuthHandler(authService, authLimiter, cfg.CookieSecure, nil),
 		users:     handler.NewUserHandler(userService, authLimiter),
+		files:     handler.NewFileHandler(fileService, cfg.MaxUploadBytes),
 		stores:    handler.NewResourceHandler(storeService),
 		equipment: handler.NewResourceHandler(equipmentService),
 		products:  handler.NewResourceHandler(productService),
@@ -150,7 +160,8 @@ func newRouter(cfg platform.Config, log zerolog.Logger, db *gorm.DB) (http.Handl
 	r.Use(middleware.Recovery)
 	r.Use(middleware.SecurityHeaders)
 	r.Use(middleware.CORS(cfg.CORSAllowedOrigins))
-	r.Use(middleware.BodyLimit(cfg.MaxJSONBodyBytes))
+	// BodyLimit nao e global: cada rota declara o seu na tabela, porque o upload
+	// precisa de um limite maior que o de JSON.
 
 	// Caminho inexistente responde JSON, como o resto da API. Sem isso o chi
 	// devolve texto puro, e a omissao da rota de registro (quando
@@ -166,9 +177,10 @@ func newRouter(cfg platform.Config, log zerolog.Logger, db *gorm.DB) (http.Handl
 		log.Warn().Msg("ALLOW_OPEN_REGISTRATION=false: POST /api/auth/register nao esta registrada")
 	}
 
-	mount(r, routeTable(appHandlers, cfg.AllowOpenRegistration), routeDeps{
+	mount(r, routeTable(appHandlers, cfg.AllowOpenRegistration, cfg.MaxUploadBytes), routeDeps{
 		globalLimiter: globalLimiter,
 		authLimiter:   authLimiter,
+		jsonBodyLimit: cfg.MaxJSONBodyBytes,
 		requireSession: middleware.Session(sessions, userStores, middleware.SessionOptions{
 			TTL:          cfg.SessionTTL,
 			CookieSecure: cfg.CookieSecure,

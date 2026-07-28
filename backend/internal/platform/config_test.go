@@ -131,11 +131,76 @@ func TestLoadConfig_ProducaoBemConfigurada(t *testing.T) {
 	env["DB_SSL_MODE"] = "require"
 	env["LOG_FORMAT"] = "json"
 	env["DEV_AUTO_LOGIN"] = ""
+	env["PUBLIC_BASE_URL"] = "https://planograma.example.com"
 
 	cfg, err := platform.LoadConfig(getenvFrom(env))
 	require.NoError(t, err)
 	assert.True(t, cfg.IsProduction())
 	assert.True(t, cfg.CookieSecure)
+	assert.Equal(t, "https://planograma.example.com", cfg.PublicBaseURL)
+}
+
+// PUBLIC_BASE_URL vira o `file_url` do upload, entao em producao ela nao pode ser
+// http: o navegador bloquearia a imagem numa pagina https, e a URL vazaria por
+// texto claro.
+func TestLoadConfig_ProducaoExigeBaseURLEmHTTPS(t *testing.T) {
+	env := validEnv()
+	env["ENV"] = "production"
+	env["COOKIE_SECURE"] = "true"
+	env["DB_SSL_MODE"] = "require"
+	env["LOG_FORMAT"] = "json"
+	env["PUBLIC_BASE_URL"] = "http://planograma.example.com"
+
+	_, err := platform.LoadConfig(getenvFrom(env))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "PUBLIC_BASE_URL em https")
+}
+
+// Sem PUBLIC_BASE_URL, o default vem do bind — mas loopback e wildcard viram
+// `localhost`.
+//
+// Nao e cosmetica: o cookie de sessao e escopado por host. Um `file_url` em
+// 127.0.0.1 enquanto a pagina esta em localhost e outra origem para o navegador, o
+// cookie nao acompanha o <img src>, e a imagem volta 401. Verificado por curl.
+func TestLoadConfig_PublicBaseURLDefault(t *testing.T) {
+	tests := map[string]string{
+		"127.0.0.1": "http://localhost:8080",
+		"0.0.0.0":   "http://localhost:8080",
+		"::1":       "http://localhost:8080",
+		"localhost": "http://localhost:8080",
+		"api.local": "http://api.local:8080",
+	}
+
+	for host, want := range tests {
+		t.Run(host, func(t *testing.T) {
+			env := validEnv()
+			env["HTTP_HOST"] = host
+			env["HTTP_PORT"] = "8080"
+
+			cfg, err := platform.LoadConfig(getenvFrom(env))
+			require.NoError(t, err)
+			assert.Equal(t, want, cfg.PublicBaseURL)
+		})
+	}
+}
+
+func TestLoadConfig_PublicBaseURLSemEsquema(t *testing.T) {
+	env := validEnv()
+	env["PUBLIC_BASE_URL"] = "planograma.example.com"
+
+	_, err := platform.LoadConfig(getenvFrom(env))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "PUBLIC_BASE_URL")
+}
+
+// A barra final e removida, para o file_url nao sair com barra dupla.
+func TestLoadConfig_PublicBaseURLSemBarraFinal(t *testing.T) {
+	env := validEnv()
+	env["PUBLIC_BASE_URL"] = "https://planograma.example.com/"
+
+	cfg, err := platform.LoadConfig(getenvFrom(env))
+	require.NoError(t, err)
+	assert.Equal(t, "https://planograma.example.com", cfg.PublicBaseURL)
 }
 
 func TestLoadConfig_RateLimit(t *testing.T) {

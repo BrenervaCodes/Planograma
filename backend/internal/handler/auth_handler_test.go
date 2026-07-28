@@ -3,8 +3,10 @@ package handler_test
 import (
 	"encoding/json"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -25,6 +27,7 @@ import (
 	"planograma/backend/internal/middleware"
 	"planograma/backend/internal/platform"
 	"planograma/backend/internal/service"
+	"planograma/backend/internal/storage"
 	"planograma/backend/internal/testsupport"
 )
 
@@ -40,6 +43,40 @@ type api struct {
 	hasher     *crypto.Hasher
 	logs       *strings.Builder
 	probe      *actorProbe
+
+	fileRepo  *testsupport.FileRepo
+	fileStore *storage.FS
+}
+
+// storageKeys lista as chaves gravadas em disco, relativas a raiz. Usa o storage de
+// verdade (num t.TempDir()), nao um dublê: e o que exercita a geracao de chave e a
+// escrita atomica.
+func (a *api) storageKeys(t *testing.T) []string {
+	t.Helper()
+
+	var keys []string
+	err := filepath.WalkDir(a.fileStore.Root(), func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		rel, relErr := filepath.Rel(a.fileStore.Root(), path)
+		if relErr != nil {
+			return relErr
+		}
+		keys = append(keys, filepath.ToSlash(rel))
+		return nil
+	})
+	require.NoError(t, err)
+	return keys
+}
+
+// storedFiles devolve o metadado dos arquivos nao apagados.
+func (a *api) storedFiles(t *testing.T) []entity.File {
+	t.Helper()
+	return a.fileRepo.Live()
 }
 
 // actorProbe e um handler protegido que so guarda o ator que o middleware de
@@ -98,6 +135,8 @@ func (a *api) putUser(t *testing.T, email, password string) uuid.UUID {
 
 type apiOptions struct {
 	authLimit platform.RateLimit
+	// uploadBytes sobrescreve MAX_UPLOAD_BYTES. 0 = 5 MB.
+	uploadBytes int64
 }
 
 func newAPI(t *testing.T, opts apiOptions) *api {
@@ -105,6 +144,9 @@ func newAPI(t *testing.T, opts apiOptions) *api {
 
 	if opts.authLimit.Count == 0 {
 		opts.authLimit = platform.RateLimit{Count: 1000, Window: time.Minute}
+	}
+	if opts.uploadBytes == 0 {
+		opts.uploadBytes = 5 << 20
 	}
 
 	hasher, err := crypto.NewHasher("pepper-de-teste-com-mais-de-32-bytes")
@@ -124,9 +166,15 @@ func newAPI(t *testing.T, opts apiOptions) *api {
 
 	userService := service.NewUserService(users, userStores, hasher, log)
 
+	fileRepo := testsupport.NewFileRepo()
+	fileStore, err := storage.NewFS(t.TempDir())
+	require.NoError(t, err)
+	fileService := service.NewFileService(fileRepo, fileStore, "http://api.test", log, nil)
+
 	authLimiter := middleware.NewLimiter(opts.authLimit, nil)
 	authHandler := handler.NewAuthHandler(authService, authLimiter, false, nil)
 	userHandler := handler.NewUserHandler(userService, authLimiter)
+	fileHandler := handler.NewFileHandler(fileService, opts.uploadBytes)
 	probe := &actorProbe{}
 
 	r := chi.NewRouter()
@@ -135,7 +183,6 @@ func newAPI(t *testing.T, opts apiOptions) *api {
 	r.Use(middleware.Logger(log))
 	r.Use(middleware.Recovery)
 	r.Use(middleware.SecurityHeaders)
-	r.Use(middleware.BodyLimit(1 << 20))
 
 	r.Route("/api", func(apiRouter chi.Router) {
 		apiRouter.Group(func(pub chi.Router) {
@@ -147,6 +194,9 @@ func newAPI(t *testing.T, opts apiOptions) *api {
 			priv.Use(middleware.Session(sessions, userStores, middleware.SessionOptions{
 				TTL: 168 * time.Hour, CookieSecure: false,
 			}))
+			// BodyLimit por rota, como no cmd/api: o upload precisa de um limite maior
+			// que o de JSON.
+			priv.Use(middleware.BodyLimit(1 << 20))
 			priv.Post("/auth/logout", authHandler.Logout)
 			priv.Get("/auth/me", authHandler.Me)
 			priv.Post("/auth/change-password", authHandler.ChangePassword)
@@ -159,12 +209,19 @@ func newAPI(t *testing.T, opts apiOptions) *api {
 				Post("/users", userHandler.Create)
 			priv.With(middleware.RequirePerm(authz.UserManage)).
 				Patch("/users/{id}", userHandler.Patch)
+
+			priv.With(middleware.BodyLimit(opts.uploadBytes), middleware.RequirePerm(authz.FileWrite)).
+				Post("/files", fileHandler.Create)
+			priv.Get("/files/{id}", fileHandler.Get)
+			priv.With(middleware.RequirePerm(authz.FileWrite)).
+				Delete("/files/{id}", fileHandler.Delete)
 		})
 	})
 
 	return &api{
 		router: r, users: users, sessions: sessions, userStores: userStores,
 		hasher: hasher, logs: logs, probe: probe,
+		fileRepo: fileRepo, fileStore: fileStore,
 	}
 }
 

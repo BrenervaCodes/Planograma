@@ -340,4 +340,64 @@ var (
 	_ repository.UserRepository      = (*UserRepo)(nil)
 	_ repository.SessionRepository   = (*SessionRepo)(nil)
 	_ repository.UserStoreRepository = (*UserStoreRepo)(nil)
+	_ repository.FileRepository      = (*FileRepo)(nil)
 )
+
+// FileRepo e um FileRepository in-memory.
+type FileRepo struct {
+	mu   sync.Mutex
+	byID map[uuid.UUID]*entity.File
+	// FailCreate, quando setado, faz Create devolver este erro. Serve para testar a
+	// limpeza do arquivo orfao.
+	FailCreate error
+}
+
+func NewFileRepo() *FileRepo {
+	return &FileRepo{byID: make(map[uuid.UUID]*entity.File)}
+}
+
+func (r *FileRepo) Create(_ context.Context, f *entity.File) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.FailCreate != nil {
+		return r.FailCreate
+	}
+	clone := *f
+	r.byID[f.ID] = &clone
+	return nil
+}
+
+func (r *FileRepo) Get(_ context.Context, id uuid.UUID) (*entity.File, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if f, ok := r.byID[id]; ok && f.DeletedAt == nil {
+		clone := *f
+		return &clone, nil
+	}
+	return nil, derr.NotFound("arquivo nao encontrado")
+}
+
+func (r *FileRepo) SoftDelete(_ context.Context, id uuid.UUID) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	f, ok := r.byID[id]
+	if !ok || f.DeletedAt != nil {
+		return derr.NotFound("arquivo nao encontrado")
+	}
+	now := time.Now()
+	f.DeletedAt = &now
+	return nil
+}
+
+// Live devolve os arquivos nao apagados.
+func (r *FileRepo) Live() []entity.File {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := make([]entity.File, 0, len(r.byID))
+	for _, f := range r.byID {
+		if f.DeletedAt == nil {
+			out = append(out, *f)
+		}
+	}
+	return out
+}

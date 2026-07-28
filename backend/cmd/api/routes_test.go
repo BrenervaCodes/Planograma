@@ -28,11 +28,15 @@ func tabelaCom(t *testing.T, allowOpenRegistration bool) []route {
 		health:    &handler.HealthHandler{},
 		auth:      &handler.AuthHandler{},
 		users:     &handler.UserHandler{},
+		files:     &handler.FileHandler{},
 		stores:    &handler.ResourceHandler[entity.Store]{},
 		equipment: &handler.ResourceHandler[entity.Equipment]{},
 		products:  &handler.ResourceHandler[entity.Product]{},
-	}, allowOpenRegistration)
+	}, allowOpenRegistration, testUploadBytes)
 }
+
+// testUploadBytes e o MAX_UPLOAD_BYTES nos testes de tabela.
+const testUploadBytes = 5 << 20
 
 func chave(rt route) string { return rt.method + " " + rt.pattern }
 
@@ -269,4 +273,63 @@ func TestRotasDeLeituraDeDominioDeclaramPermissao(t *testing.T) {
 		}
 		assert.NotEmpty(t, rt.perm, "GET de dominio %s sem permissao", chave(rt))
 	}
+}
+
+// --- F5: upload ---
+
+// Somente o upload sobe o limite de corpo. Toda outra rota fica no limite de JSON —
+// uma rota com limite maior sem precisar e superficie de ataque de graca.
+func TestApenasOUploadTemLimiteDeCorpoMaior(t *testing.T) {
+	for _, rt := range tabela(t) {
+		if rt.maxBodyBytes == 0 {
+			continue
+		}
+		assert.Equal(t, "POST /api/files", chave(rt),
+			"a rota %s sobrescreve o limite de corpo sem ser o upload", chave(rt))
+		assert.Equal(t, int64(testUploadBytes), rt.maxBodyBytes)
+	}
+}
+
+// O upload precisa de um limite proprio: com o limite de JSON (1 MB) valendo, um
+// arquivo de 2 MB seria cortado e o 413 apareceria pelo motivo errado.
+func TestUploadDeclaraOLimiteDeUpload(t *testing.T) {
+	var upload *route
+	for _, rt := range tabela(t) {
+		if chave(rt) == "POST /api/files" {
+			r := rt
+			upload = &r
+		}
+	}
+
+	require.NotNil(t, upload, "a rota de upload tem que existir")
+	assert.Equal(t, int64(testUploadBytes), upload.maxBodyBytes)
+	assert.Equal(t, authz.FileWrite, upload.perm)
+	assert.Equal(t, authSession, upload.auth)
+}
+
+// GET de arquivo exige sessao e **nao** declara permissao: a foto de um produto tem
+// que abrir para quem enxerga o produto, e viewer nao tem file:write.
+func TestGetDeArquivoExigeSessaoSemPermissao(t *testing.T) {
+	var get *route
+	for _, rt := range tabela(t) {
+		if chave(rt) == "GET /api/files/{id}" {
+			r := rt
+			get = &r
+		}
+	}
+
+	require.NotNil(t, get)
+	assert.Equal(t, authSession, get.auth, "nunca publico: o diretorio nao e estatico")
+	assert.Empty(t, get.perm, "viewer nao tem file:write, e precisa ver a foto")
+}
+
+func TestDeleteDeArquivoExigeFileWrite(t *testing.T) {
+	for _, rt := range tabela(t) {
+		if chave(rt) == "DELETE /api/files/{id}" {
+			assert.Equal(t, authz.FileWrite, rt.perm)
+			assert.Equal(t, authSession, rt.auth)
+			return
+		}
+	}
+	t.Fatal("rota DELETE /api/files/{id} nao registrada")
 }

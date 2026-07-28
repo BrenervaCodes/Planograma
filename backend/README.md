@@ -7,7 +7,7 @@ Módulo Go: **`planograma/backend`**. O remote do repositório é
 `github.com/BrenervaCodes/Projeto_Planograma`, mas o path canônico foi trocado pelo fallback
 do §3 do `PLANEJAMENTO.md` — ver `DECISIONS.md`.
 
-## Estado atual: F4 concluída
+## Estado atual: F5 concluída
 
 | Fase | O que entrou |
 |---|---|
@@ -16,13 +16,15 @@ do §3 do `PLANEJAMENTO.md` — ver `DECISIONS.md`.
 | **F3** | Matriz de permissões em código, `RequirePerm`, helper único de escopo por loja, migrations `0002`–`0004`, `GET`/`PATCH /api/users`, carga de `StoreIDs` na sessão, `cmd/cli` com `create-admin`/`promote`/`reset-password`, tabela de rotas com teste que exige `RequirePerm` em toda rota mutante |
 | **F3.1** | Migration `0005_users_created_by`, `POST /api/users`, caminho **único** de criação de usuário compartilhado com o auto-registro, rate limit por usuário na rota que roda Argon2, `ALLOW_OPEN_REGISTRATION` funcionando, 404 em JSON para caminho inexistente |
 | **F4** | CRUD de `stores`, `equipment` e `products` — listagem com `order`/`limit`/`q`/filtros **no banco**, `PATCH` com `null` explícito apagando o campo, `version`/`updated_by` em toda escrita, `DELETE` com contagem de dependência → 409 ou soft delete, escopo por loja aplicado em `stores` |
+| **F5** | Upload de arquivo em disco: content-type por magic bytes, `storage_key` gerada pelo servidor, checksum sha256, limite de corpo por rota, `GET` autenticado com stream, `DELETE` por dono ou admin |
 
-**Pendente (fases seguintes, na ordem):** F5 upload · F6 planograms · F7 `DEV_AUTO_LOGIN` ·
+**Pendente (fases seguintes, na ordem):** F6 planograms · F7 `DEV_AUTO_LOGIN` ·
 F8 telas de login/registro · F9 testes de integração e CI.
 
 `planograms` tem tabela mas **nenhum endpoint** — é a F6. `DEV_AUTO_LOGIN` continua sem efeito:
-o bypass e as quatro travas dele são a F7. `products.photo_file_id` existe mas não é gravável pela
-API até a F5.
+o bypass e as quatro travas dele são a F7. `products.photo_file_id` existe no schema mas **não é
+gravável pela API**: o front põe a URL devolvida pelo upload em `products.photo`, que é o que
+`<img src>` consome — ligar os dois campos não estava no plano.
 
 O frontend continua **100% em `localStorage`** (`src/api/base44Client.js`). A migração das telas
 de domínio para a API não está no escopo deste planejamento.
@@ -92,6 +94,57 @@ curl -i -b j -X POST localhost:8080/api/auth/change-password \
 
 curl -i -b j -X POST localhost:8080/api/auth/logout   # 204
 ```
+
+## Endpoints da F5 (arquivos)
+
+| Rota | Acesso | Resposta |
+|---|---|---|
+| `POST /api/files` | `file:write` | `201 { "file_url": "<base>/api/files/{id}" }` |
+| `GET /api/files/{id}` | sessão | stream do conteúdo |
+| `DELETE /api/files/{id}` | `file:write` + ser o dono (ou admin) | `204` |
+
+```bash
+curl -b j -F 'file=@foto.png' localhost:8080/api/files
+# → {"file_url":"http://localhost:8080/api/files/<id>"}
+
+curl -b j http://localhost:8080/api/files/<id> -o baixado.png   # 200
+curl    http://localhost:8080/api/files/<id>                    # 401
+```
+
+O retorno `{ "file_url": ... }` é **intencional** — replica o formato do `UploadFile` do
+`base44Client`, de modo que `products.photo` continue indo direto para `<img src>`.
+
+**Content-type por magic bytes.** Os primeiros 512 B decidem, via `http.DetectContentType` — nunca
+a extensão nem o header `Content-Type`, que o cliente escolhe. Whitelist: `image/png`,
+`image/jpeg`, `image/webp`. Um `.png` com conteúdo de executável responde **400**, e a rejeição
+acontece **antes** de escrever qualquer byte em disco.
+
+**`storage_key` gerada pelo servidor:** `{yyyy}/{mm}/{uuid}.{ext}`. Nunca derivada do nome do
+cliente — senão `../../etc/passwd` seria um nome de arquivo válido. O `FS` ainda **recusa**
+(não normaliza) qualquer chave com segmento `..`, caminho absoluto ou que resolva fora da raiz:
+normalizar gravaria em silêncio num caminho que ninguém pediu.
+
+**Escrita atômica.** O conteúdo vai para um temporário, é `fsync`ado e só então renomeado para a
+chave definitiva. Sem isso, uma falha no meio deixaria um arquivo truncado na chave que o banco
+referencia.
+
+**`GET` valida sessão antes de streamar.** O diretório de upload **nunca** é servido como estático
+público. `Cache-Control: private` porque a resposta depende da sessão, e o `Content-Type` devolvido
+é o que *nós* detectamos, não o que o cliente declarou.
+
+**`DELETE` é do dono ou de um admin**; qualquer outro recebe **404**, não 403 — um 403 confirmaria
+que o arquivo existe. O metadado é apagado antes do conteúdo: na ordem inversa, uma falha no banco
+deixaria a linha apontando para conteúdo inexistente, que é pior que um blob órfão (inalcançável).
+
+**O limite de corpo é por rota.** O upload usa `MAX_UPLOAD_BYTES` (5 MB) e todo o resto da API usa
+`MAX_JSON_BODY_BYTES` (1 MB). Com um limite global de JSON valendo para tudo, um arquivo de 2 MB
+seria cortado em 1 MB e o 413 apareceria pelo motivo errado.
+
+**`PUBLIC_BASE_URL`** é a base do `file_url`. Vazia, é derivada do bind — mas `127.0.0.1` e
+`0.0.0.0` viram `localhost`, porque o cookie de sessão é **escopado por host**: um `file_url` em
+`127.0.0.1` enquanto a página está em `localhost` é outra origem para o navegador, o cookie não
+acompanha o `<img src>`, e a imagem volta 401. Atrás de proxy, preencha explicitamente. Em
+`ENV=production` a config exige `https`.
 
 ## Endpoints da F4 (domínio)
 

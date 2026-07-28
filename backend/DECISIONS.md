@@ -249,3 +249,45 @@ Uma linha por decisão, com o motivo. Só entra aqui o que o planejamento não e
   que filtro, escopo e busca acontecem no banco, mas **não** pega erro de scan: o `DELETE` estava
   quebrado com `Take(&uuid.UUID)` (uuid.UUID é `[16]byte`) e só a validação por `curl` pegou. A
   cobertura de execução é dos testes de integração da F9.
+
+## F5
+
+- **`PUBLIC_BASE_URL` é nova.** O §F5 manda devolver `<base>/api/files/{id}` mas não diz de onde vem
+  a base. Derivar do header `Host` é falsificável; devolver URL relativa não serve, porque o front
+  roda em outra origem (`:5173` contra `:8080`). Então é config, com default derivado do bind.
+- **No default, `127.0.0.1`/`0.0.0.0` viram `localhost`.** Descoberto na validação por curl: o
+  cookie de sessão é escopado por host, então um `file_url` em `127.0.0.1` enquanto a página está em
+  `localhost` é outra origem — o cookie não acompanha o `<img src>` e a imagem volta 401. `HTTP_HOST`
+  é o endereço de **bind**, não o host pelo qual o navegador chega.
+- **`ENV=production` exige `PUBLIC_BASE_URL` em https.** Um `file_url` http numa página https é
+  bloqueado pelo navegador como conteúdo misto.
+- **O `BodyLimit` saiu do middleware global e virou campo da tabela de rotas.** Com o limite de JSON
+  (1 MB) valendo para tudo, o upload seria cortado antes dos 5 MB e o critério "6 MB → 413" passaria
+  pelo motivo errado. Um teste garante que **só** o upload sobrescreve o limite.
+- **A detecção de magic bytes mora no handler, não no service.** O `depguard` proíbe `service` de
+  importar `net/http`, e `http.DetectContentType` está lá. A divisão ficou: o handler faz o
+  *mecanismo* (sniff dos 512 B), o service aplica a *regra* (a whitelist em
+  `entity.AllowedUploadTypes`).
+- **`FS.resolve` recusa em vez de normalizar.** `filepath.Clean` transformaria `../../etc/passwd` em
+  algo dentro da raiz e gravaria em silêncio num caminho que ninguém pediu. A chave é gerada pelo
+  servidor, então formato estranho é bug — e bug tem que aparecer.
+- **Escrita atômica: temporário + `fsync` + `rename`.** Sem isso, falha no meio deixaria arquivo
+  truncado na chave que o banco referencia. Um teste injeta erro de leitura no meio e verifica que
+  nem a chave definitiva nem o temporário sobram.
+- **Upload usa `TeeReader` para o checksum**, calculado no mesmo passe da escrita — não carrega o
+  arquivo inteiro em memória.
+- **Falha no banco depois de gravar remove o arquivo.** Sem isso sobraria lixo em disco que ninguém
+  sabe que existe.
+- **`GET /api/files/{id}` não declara permissão, só sessão.** A foto de um produto precisa abrir para
+  quem enxerga o produto, e `viewer` não tem `file:write`. Não há ACL por arquivo no `GET` — o plano
+  pede apenas sessão.
+- **Conteúdo ausente no storage com linha no banco responde 500, não 404.** É inconsistência nossa;
+  um 404 esconderia perda de dado.
+- **`Content-Disposition: inline` sem `filename`.** É imagem para `<img src>`, e um nome vindo do
+  cliente no header seria vetor de injeção de header (CRLF).
+- **Permissões `0o750`/`0o640` no diretório de upload.** Nada legível para "outros": não é conteúdo
+  público.
+- **Duas supressões de gosec, ambas falso positivo com validação a montante:** `G120` no
+  `ParseMultipartForm` (o corpo já está limitado pelo `MaxBytesReader` duas linhas acima) e `G304` no
+  `os.Open` (o caminho sai de `resolve()`, que recusa traversal). O achado de `contextcheck` era
+  melhorável de verdade e foi corrigido: o logger é derivado uma vez, antes do `defer`.

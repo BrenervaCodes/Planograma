@@ -40,6 +40,12 @@ type route struct {
 	// probes: um health barrado por 429 e lido como servico morto.
 	skipGlobalRateLimit bool
 
+	// maxBodyBytes sobrescreve o limite de corpo da rota. 0 = MAX_JSON_BODY_BYTES.
+	// O upload precisa de MAX_UPLOAD_BYTES: com o limite de JSON (1 MB) valendo para
+	// tudo, um arquivo de 2 MB seria cortado em 1 MB e o 413 apareceria pelo motivo
+	// errado.
+	maxBodyBytes int64
+
 	handler http.HandlerFunc
 }
 
@@ -58,6 +64,7 @@ type handlers struct {
 	health    *handler.HealthHandler
 	auth      *handler.AuthHandler
 	users     *handler.UserHandler
+	files     *handler.FileHandler
 	stores    crudHandler
 	equipment crudHandler
 	products  crudHandler
@@ -86,7 +93,7 @@ func crudRoutes(path string, read, write authz.Perm, h crudHandler) []route {
 // registra-la e responder 404 no handler. Assim a resposta e byte a byte a mesma
 // de qualquer caminho inexistente: um 404 "especial" ainda revelaria que a rota
 // existe, que e justamente o que o §F3.1 quer evitar ao pedir 404 em vez de 403.
-func routeTable(h handlers, allowOpenRegistration bool) []route {
+func routeTable(h handlers, allowOpenRegistration bool, maxUploadBytes int64) []route {
 	health, auth, users := h.health, h.auth, h.users
 
 	routes := []route{
@@ -116,6 +123,24 @@ func routeTable(h handlers, allowOpenRegistration bool) []route {
 	routes = append(routes, crudRoutes("/api/equipment", authz.EquipRead, authz.EquipWrite, h.equipment)...)
 	routes = append(routes, crudRoutes("/api/products", authz.ProductRead, authz.ProductWrite, h.products)...)
 
+	// Arquivos. O GET nao declara permissao: qualquer sessao le, porque a foto de um
+	// produto tem que abrir para quem enxerga o produto. O DELETE exige file:write e,
+	// alem disso, ser o dono (ou admin) — a checagem de dono mora no service.
+	routes = append(routes,
+		route{
+			method: http.MethodPost, pattern: "/api/files", auth: authSession,
+			perm: authz.FileWrite, maxBodyBytes: maxUploadBytes, handler: h.files.Create,
+		},
+		route{
+			method: http.MethodGet, pattern: "/api/files/{id}", auth: authSession,
+			handler: h.files.Get,
+		},
+		route{
+			method: http.MethodDelete, pattern: "/api/files/{id}", auth: authSession,
+			perm: authz.FileWrite, handler: h.files.Delete,
+		},
+	)
+
 	if allowOpenRegistration {
 		routes = append(routes, route{
 			method: http.MethodPost, pattern: "/api/auth/register",
@@ -142,12 +167,23 @@ type routeDeps struct {
 	globalLimiter  *middleware.Limiter
 	authLimiter    *middleware.Limiter
 	requireSession func(http.Handler) http.Handler
+	// jsonBodyLimit e o limite default de corpo, usado por toda rota que nao pede
+	// outro.
+	jsonBodyLimit int64
 }
 
 // mount registra a tabela no router, montando a cadeia de cada rota.
 func mount(r chi.Router, routes []route, deps routeDeps) {
 	for _, rt := range routes {
 		var chain chi.Middlewares
+
+		// Limite de corpo por rota, e nao global: e o que permite o upload aceitar
+		// MAX_UPLOAD_BYTES enquanto o resto da API fica em MAX_JSON_BODY_BYTES.
+		limit := rt.maxBodyBytes
+		if limit == 0 {
+			limit = deps.jsonBodyLimit
+		}
+		chain = append(chain, middleware.BodyLimit(limit))
 
 		if !rt.skipGlobalRateLimit {
 			chain = append(chain, middleware.RateLimit(deps.globalLimiter, "global"))

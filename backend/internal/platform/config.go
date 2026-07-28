@@ -40,6 +40,10 @@ type Config struct {
 	CookieSecure       bool
 	CookieSameSite     string
 
+	// PublicBaseURL e a base absoluta que a API usa para montar URL na resposta
+	// (o `file_url` do upload). Absoluta porque o front roda em outra origem.
+	PublicBaseURL string
+
 	CORSAllowedOrigins []string
 	// TrustedProxies e parseado no boot: so quando o peer da conexao esta em uma
 	// destas faixas o X-Forwarded-For e levado em conta.
@@ -135,6 +139,7 @@ func LoadConfig(getenv Getenv) (Config, error) {
 		CookieSecure:       l.boolean("COOKIE_SECURE", false),
 		CookieSameSite:     l.enum("COOKIE_SAMESITE", "strict", "strict", "lax", "none"),
 
+		PublicBaseURL:      l.str("PUBLIC_BASE_URL", ""),
 		CORSAllowedOrigins: l.csv("CORS_ALLOWED_ORIGINS", "http://localhost:5173"),
 		TrustedProxies:     l.prefixes("TRUSTED_PROXIES"),
 		MaxJSONBodyBytes:   l.bytes("MAX_JSON_BODY_BYTES", 1<<20),
@@ -158,6 +163,27 @@ func LoadConfig(getenv Getenv) (Config, error) {
 	if cfg.DB.MaxIdleConns > cfg.DB.MaxOpenConns {
 		l.fail("DB_MAX_IDLE_CONNS (%d) nao pode ser maior que DB_MAX_OPEN_CONNS (%d)",
 			cfg.DB.MaxIdleConns, cfg.DB.MaxOpenConns)
+	}
+
+	// Default derivado do bind, com um cuidado: HTTP_HOST e o endereco de **bind**,
+	// nao o host pelo qual o navegador chega. Um `file_url` em 127.0.0.1 enquanto a
+	// pagina esta em localhost e outra origem para o navegador, o cookie de sessao
+	// nao acompanha o <img src>, e a imagem volta 401. Por isso os literais de
+	// loopback e wildcard viram `localhost`.
+	//
+	// Atras de proxy o valor tem que ser explicito, senao o file_url aponta para o
+	// host interno.
+	if cfg.PublicBaseURL == "" {
+		host := cfg.HTTPHost
+		switch host {
+		case "127.0.0.1", "0.0.0.0", "::1", "::", "":
+			host = "localhost"
+		}
+		cfg.PublicBaseURL = "http://" + net.JoinHostPort(host, strconv.Itoa(cfg.HTTPPort))
+	}
+	cfg.PublicBaseURL = strings.TrimRight(cfg.PublicBaseURL, "/")
+	if !strings.HasPrefix(cfg.PublicBaseURL, "http://") && !strings.HasPrefix(cfg.PublicBaseURL, "https://") {
+		l.fail("PUBLIC_BASE_URL=%q precisa comecar com http:// ou https://", cfg.PublicBaseURL)
 	}
 
 	cfg.checkProduction(l)
@@ -192,6 +218,9 @@ func (c Config) checkProduction(l *loader) {
 	}
 	if c.DevAutoLogin != "" {
 		l.fail("ENV=production exige DEV_AUTO_LOGIN vazio (recebido %q)", c.DevAutoLogin)
+	}
+	if strings.HasPrefix(c.PublicBaseURL, "http://") {
+		l.fail("ENV=production exige PUBLIC_BASE_URL em https (recebido %q)", c.PublicBaseURL)
 	}
 }
 
