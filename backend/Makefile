@@ -73,10 +73,19 @@ db-reset: ## Recria o banco do zero: drop, create, extensoes, migrations, seed
 	$(MAKE) db-seed
 
 db-seed: ## (F7) Popula usuario admin e dados de demonstracao
-	@echo "db-seed chega na F7 (db/seed/ + cmd/cli). Nada a fazer."
+	@echo "db-seed chega na F7 (db/seed/). Nada a fazer."
 
-admin: ## (F3) Promove um usuario a admin: make admin EMAIL=x@y.com
-	@echo "admin chega na F3 (cmd/cli promote). Nada a fazer."
+admin: ## Promove um usuario a admin: make admin EMAIL=x@y.com
+	@test -n "$(EMAIL)" || { echo "uso: make admin EMAIL=x@y.com"; exit 1; }
+	go run ./cmd/cli promote --email $(EMAIL) --role admin
+
+create-admin: ## Cria um admin: make create-admin EMAIL=x@y.com PASSWORD=...
+	@test -n "$(EMAIL)" -a -n "$(PASSWORD)" || { echo "uso: make create-admin EMAIL=x@y.com PASSWORD=senha_com_12"; exit 1; }
+	go run ./cmd/cli create-admin --email $(EMAIL) --password $(PASSWORD)
+
+reset-password: ## Troca a senha e derruba as sessoes: make reset-password EMAIL=x@y.com
+	@test -n "$(EMAIL)" || { echo "uso: make reset-password EMAIL=x@y.com [PASSWORD=...]"; exit 1; }
+	go run ./cmd/cli reset-password --email $(EMAIL) $(if $(PASSWORD),--password $(PASSWORD),)
 
 test: ## Testes unitarios com detector de corrida
 	go test -race ./...

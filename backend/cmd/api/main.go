@@ -110,25 +110,23 @@ func newRouter(cfg platform.Config, log zerolog.Logger, db *gorm.DB) (http.Handl
 
 	users := postgres.NewUserRepository(db)
 	sessions := postgres.NewSessionRepository(db)
+	userStores := postgres.NewUserStoreRepository(db)
 
 	authService := service.NewAuthService(users, sessions, hasher, log, service.AuthOptions{
 		SessionTTL:         cfg.SessionTTL,
 		SessionAbsoluteTTL: cfg.SessionAbsoluteTTL,
 	})
+	userService := service.NewUserService(users, userStores, log)
 
 	authLimiter := middleware.NewLimiter(cfg.RateLimitAuth, nil)
 	globalLimiter := middleware.NewLimiter(cfg.RateLimitGlobal, nil)
 
 	authHandler := handler.NewAuthHandler(authService, authLimiter, cfg.CookieSecure, nil)
+	userHandler := handler.NewUserHandler(userService)
 	health := handler.NewHealthHandler(
 		func(ctx context.Context) error { return platform.Ping(ctx, db) },
 		buildInfo(),
 	)
-
-	requireSession := middleware.Session(sessions, middleware.SessionOptions{
-		TTL:          cfg.SessionTTL,
-		CookieSecure: cfg.CookieSecure,
-	})
 
 	r := chi.NewRouter()
 
@@ -140,29 +138,13 @@ func newRouter(cfg platform.Config, log zerolog.Logger, db *gorm.DB) (http.Handl
 	r.Use(middleware.CORS(cfg.CORSAllowedOrigins))
 	r.Use(middleware.BodyLimit(cfg.MaxJSONBodyBytes))
 
-	r.Route("/api", func(api chi.Router) {
-		// Health e ready ficam fora do rate limit: um probe barrado por 429 e
-		// lido como servico morto, e o orquestrador reinicia por nada.
-		api.Get("/health", health.Health)
-		api.Get("/ready", health.Ready)
-		api.Get("/version", health.Version)
-
-		api.Group(func(limited chi.Router) {
-			limited.Use(middleware.RateLimit(globalLimiter, "global"))
-
-			limited.Group(func(pub chi.Router) {
-				pub.Use(middleware.RateLimit(authLimiter, "auth"))
-				pub.Post("/auth/register", authHandler.Register)
-				pub.Post("/auth/login", authHandler.Login)
-			})
-
-			limited.Group(func(priv chi.Router) {
-				priv.Use(requireSession)
-				priv.Post("/auth/logout", authHandler.Logout)
-				priv.Get("/auth/me", authHandler.Me)
-				priv.Post("/auth/change-password", authHandler.ChangePassword)
-			})
-		})
+	mount(r, routeTable(health, authHandler, userHandler), routeDeps{
+		globalLimiter: globalLimiter,
+		authLimiter:   authLimiter,
+		requireSession: middleware.Session(sessions, userStores, middleware.SessionOptions{
+			TTL:          cfg.SessionTTL,
+			CookieSecure: cfg.CookieSecure,
+		}),
 	})
 
 	return r, nil

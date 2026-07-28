@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -32,11 +33,49 @@ const validPassword = "senha_com_12_ou_mais"
 // api monta a pilha HTTP completa da F2 sobre repositories in-memory, para os
 // testes exercitarem o mesmo caminho que o `curl` percorre.
 type api struct {
-	router   http.Handler
-	users    *testsupport.UserRepo
-	sessions *testsupport.SessionRepo
-	hasher   *crypto.Hasher
-	logs     *strings.Builder
+	router     http.Handler
+	users      *testsupport.UserRepo
+	sessions   *testsupport.SessionRepo
+	userStores *testsupport.UserStoreRepo
+	hasher     *crypto.Hasher
+	logs       *strings.Builder
+	probe      *actorProbe
+}
+
+// actorProbe e um handler protegido que so guarda o ator que o middleware de
+// sessao injetou. E o jeito de inspecionar o ator **atravessando a pilha real**,
+// em vez de construir um a mao no teste e nao exercitar o middleware.
+type actorProbe struct {
+	mu    sync.Mutex
+	actor *authz.Actor
+}
+
+func (p *actorProbe) handle(w http.ResponseWriter, r *http.Request) {
+	a, ok := authz.ActorFrom(r.Context())
+
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if ok {
+		p.actor = &a
+	} else {
+		p.actor = nil
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (p *actorProbe) get() *authz.Actor {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.actor
+}
+
+// actorFor faz uma requisicao autenticada e devolve o ator que o middleware
+// montou para ela.
+func (a *api) actorFor(t *testing.T, cookie *http.Cookie) *authz.Actor {
+	t.Helper()
+	rec := a.do(t, http.MethodGet, "/api/_probe/actor", "", cookie)
+	require.Equal(t, http.StatusNoContent, rec.Code)
+	return a.probe.get()
 }
 
 // putUser insere um usuario ativo direto no repositorio, sem passar pelo
@@ -73,6 +112,7 @@ func newAPI(t *testing.T, opts apiOptions) *api {
 
 	users := testsupport.NewUserRepo()
 	sessions := testsupport.NewSessionRepo(users)
+	userStores := testsupport.NewUserStoreRepo()
 
 	logs := &strings.Builder{}
 	log := platform.NewLoggerTo(logs, zerolog.DebugLevel)
@@ -82,8 +122,12 @@ func newAPI(t *testing.T, opts apiOptions) *api {
 		SessionAbsoluteTTL: 720 * time.Hour,
 	})
 
+	userService := service.NewUserService(users, userStores, log)
+
 	authLimiter := middleware.NewLimiter(opts.authLimit, nil)
 	authHandler := handler.NewAuthHandler(authService, authLimiter, false, nil)
+	userHandler := handler.NewUserHandler(userService)
+	probe := &actorProbe{}
 
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
@@ -100,16 +144,26 @@ func newAPI(t *testing.T, opts apiOptions) *api {
 			pub.Post("/auth/login", authHandler.Login)
 		})
 		apiRouter.Group(func(priv chi.Router) {
-			priv.Use(middleware.Session(sessions, middleware.SessionOptions{
+			priv.Use(middleware.Session(sessions, userStores, middleware.SessionOptions{
 				TTL: 168 * time.Hour, CookieSecure: false,
 			}))
 			priv.Post("/auth/logout", authHandler.Logout)
 			priv.Get("/auth/me", authHandler.Me)
 			priv.Post("/auth/change-password", authHandler.ChangePassword)
+			priv.Get("/_probe/actor", probe.handle)
+
+			// Mesma cadeia do cmd/api: RequirePerm depois da sessao.
+			priv.With(middleware.RequirePerm(authz.UserManage)).
+				Get("/users", userHandler.List)
+			priv.With(middleware.RequirePerm(authz.UserManage)).
+				Patch("/users/{id}", userHandler.Patch)
 		})
 	})
 
-	return &api{router: r, users: users, sessions: sessions, hasher: hasher, logs: logs}
+	return &api{
+		router: r, users: users, sessions: sessions, userStores: userStores,
+		hasher: hasher, logs: logs, probe: probe,
+	}
 }
 
 // do faz uma requisicao. cookies e opcional.

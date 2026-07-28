@@ -106,3 +106,47 @@ Uma linha por decisão, com o motivo. Só entra aqui o que o planejamento não e
   foi corrigido de verdade: `decodeHash` não tinha teto para salt e hash.
 - **`max-same-issues: 0` no `.golangci.yml`.** O default de 3 escondia achados e só revelava o resto
   a cada correção.
+
+## F3
+
+- **As migrations `0002_files` e `0003_domain` entraram na F3, não na F4.** Conflito de ordenação no
+  plano: a F3 pede a `0004_user_stores`, que tem `REFERENCES stores(id)`, mas `stores` nasce na
+  `0003`, listada como item da F4 — e o `goose` aplica em ordem. Criei os três arquivos com o SQL
+  literal de §6.2/§6.3/§6.4. **Nenhum endpoint** de domínio foi implementado; só o SQL que a F4 usaria
+  de qualquer forma. A alternativa era uma `0004` sem a FK mais uma migration depois só para
+  adicioná-la, sujando o histórico sem ganho.
+- **As rotas viraram uma tabela de dados** (`cmd/api/routes.go`), com o wiring lendo dela. É o que
+  torna verificável o critério "toda rota mutante declara `RequirePerm`": o teste varre a tabela em
+  vez de confiar em code review. Também prepara o teste nº 1 da F9 ("toda rota protegida sem cookie
+  → 401, gerado a partir da tabela de rotas").
+- **`authExemptMutations` exige motivo escrito.** As quatro rotas de auth são mutantes e não declaram
+  permissão; a isenção fica numa tabela com justificativa por entrada, e um teste garante que cada
+  entrada corresponde a uma rota mutante real — a lista não pode apodrecer.
+- **Auto-rebaixamento e auto-desativação respondem 422**, não 403. Não é falta de permissão (o ator
+  *tem* `user:manage`); é invariante de negócio violada, que é exatamente o que 422 significa.
+- **Um admin pode rebaixar outro admin.** A trava de auto-proteção já garante que a instalação não
+  fica sem admin, e o próprio §F3.1 diz que ela é suficiente. Proibir mais que isso atrapalharia a
+  operação real de trocar quem administra.
+- **`scope_all_stores = true` apaga os vínculos em `user_stores`.** Mantê-los faria um futuro `false`
+  restaurar em silêncio um acesso que ninguém pediu de novo. Fail closed: o usuário volta sem loja
+  nenhuma e o admin declara o escopo outra vez.
+- **`StoreIDs` só é carregado quando `scope_all_stores = false` e a role não é admin.** O caso comum
+  não paga uma query extra por requisição. Falha ao carregar responde erro, **não** lista vazia:
+  seguir com a lista vazia mostraria "nenhuma loja" como se fosse verdade, e seguir sem filtro
+  mostraria todas — as duas mentem.
+- **`GET /api/users` não traz `store_ids`.** Seria uma query por linha. Quem precisa do escopo de um
+  usuário lê a resposta do `PATCH`.
+- **A visão de admin é um DTO separado** (`dto.AdminUser`, com `status` e `store_ids`) do
+  `dto.User` que o `/auth/me` devolve. Nenhum dos dois tem onde um `password_hash` caberia.
+- **Id malformado no path responde 404**, igual a um UUID válido que não existe. Diferenciar não
+  ajuda o cliente e entrega informação sobre o formato interno de graça.
+- **`UserService.SetRole` e `AuthService.ResetPassword` não têm as travas da API.** São o caminho do
+  CLI, que roda com shell e DSN. Uma trava ali seria teatro — e o CLI é justamente a saída para
+  quando a instalação ficou sem admin.
+- **`ScopeStores` é testado por SQL gerado**, com `gorm.Config{DryRun: true, DisableAutomaticPing:
+  true}`. Isso prova que o escopo virou cláusula `WHERE` de verdade, sem precisar de Postguês no ar
+  no teste de unidade. Se algum dia alguém trocar por filtro em memória, o teste quebra.
+- **`derr.Forbidden` passou a aceitar `details`**, para o 403 poder dizer qual permissão faltou.
+- **O teste do ator usa um handler-sonda** (`/api/_probe/actor`, só no roteador de teste) em vez de
+  montar um `authz.Actor` à mão. Assim o que é verificado é o ator que o middleware de sessão
+  realmente monta, atravessando a pilha inteira.

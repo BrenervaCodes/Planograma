@@ -139,8 +139,8 @@ func Unauthenticated(msg string) *Error {
 	return &Error{Kind: KindUnauthenticated, Msg: msg}
 }
 
-func Forbidden(msg string) *Error {
-	return &Error{Kind: KindForbidden, Msg: msg}
+func Forbidden(msg string, details ...Detail) *Error {
+	return &Error{Kind: KindForbidden, Msg: msg, Details: details}
 }
 
 func NotFound(msg string) *Error {

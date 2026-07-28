@@ -7,16 +7,22 @@ Módulo Go: **`planograma/backend`**. O remote do repositório é
 `github.com/BrenervaCodes/Projeto_Planograma`, mas o path canônico foi trocado pelo fallback
 do §3 do `PLANEJAMENTO.md` — ver `DECISIONS.md`.
 
-## Estado atual: F2 concluída
+## Estado atual: F3 concluída
 
 | Fase | O que entrou |
 |---|---|
 | **F1** | Compose com Postgres, config, logger, conexão de banco, erros de domínio, tradução erro→HTTP, middlewares de request_id/log/recovery, `/api/health`, `/api/ready`, `/api/version`, migration `0001_users_sessions`, Makefile, `.env.example`, `.golangci.yml` |
 | **F2** | Argon2id com pepper e rehash transparente, token de sessão opaco, registro/login/logout/`me`/troca de senha, middleware de sessão com deslizamento, rate limit in-memory por IP e por credencial, CORS, security headers, body limit, redação de segredo no log |
+| **F3** | Matriz de permissões em código, `RequirePerm`, helper único de escopo por loja, migrations `0002`–`0004`, `GET`/`PATCH /api/users`, carga de `StoreIDs` na sessão, `cmd/cli` com `create-admin`/`promote`/`reset-password`, tabela de rotas com teste que exige `RequirePerm` em toda rota mutante |
 
-**Pendente (fases seguintes, na ordem):** F3 RBAC · F3.1 criação de usuário pelo admin ·
+**Pendente (fases seguintes, na ordem):** F3.1 criação de usuário pelo admin ·
 F4 CRUD de stores/equipment/products · F5 upload · F6 planograms · F7 `DEV_AUTO_LOGIN` ·
 F8 telas de login/registro · F9 testes de integração e CI.
+
+As migrations `0002_files` e `0003_domain` já estão aplicadas, mas **nenhum endpoint** de
+`stores`/`equipment`/`products`/`planograms` existe ainda — as tabelas subiram porque a
+`0004_user_stores` da F3 tem `REFERENCES stores(id)` e o `goose` aplica em ordem. Ver
+`DECISIONS.md`.
 
 Dois itens ficaram deliberadamente para a fase em que o plano os coloca, e por isso **ainda não
 funcionam** apesar de a configuração existir:
@@ -93,6 +99,96 @@ curl -i -b j -X POST localhost:8080/api/auth/change-password \
 
 curl -i -b j -X POST localhost:8080/api/auth/logout   # 204
 ```
+
+## Endpoints da F3 (gestão de usuários)
+
+| Rota | Permissão | Resposta |
+|---|---|---|
+| `GET /api/users` | `user:manage` | `200` com **array puro** de usuários |
+| `PATCH /api/users/{id}` | `user:manage` | `200` com o usuário atualizado |
+
+`PATCH` aceita `{ role, scope_all_stores, status, store_ids }`, todos opcionais — chave ausente
+não mexe no campo. `POST /api/users` chega na F3.1.
+
+```bash
+curl -b j localhost:8080/api/users
+
+curl -b j -X PATCH localhost:8080/api/users/<id> \
+  -H 'Content-Type: application/json' -d '{"role":"editor"}'
+
+# escopo por loja
+curl -b j -X PATCH localhost:8080/api/users/<id> \
+  -H 'Content-Type: application/json' \
+  -d '{"scope_all_stores":false,"store_ids":["<store-uuid>"]}'
+```
+
+### RBAC
+
+Três roles fixas em código, **sem tabela**: não existem `roles`, `permissions` nem
+`role_permissions` no banco. Permissão é regra de aplicação, e mantê-la em código faz a revisão
+dela ser code review em vez de arqueologia de dados.
+
+| | `store:*` | `equipment:*` | `product:*` | `planogram:*` | `file:write` | `user:manage` |
+|---|---|---|---|---|---|---|
+| **admin** | read+write | read+write | read+write | read+write | ✅ | ✅ |
+| **editor** | read+write | read+write | read+write | read+write | ✅ | ❌ |
+| **viewer** | read | read | read | read | ❌ | ❌ |
+
+Role desconhecida **não tem permissão nenhuma** — o default é negar, nunca cair em viewer nem em
+admin por acidente.
+
+`RequirePerm(p)` responde **403** quando o ator não tem a permissão, e roda sempre **depois** do
+middleware de sessão: sem ator no contexto a resposta é 401, porque "não sei quem você é" é
+diferente de "sei quem você é e você não pode".
+
+A role vem do banco **a cada requisição**, não de um token assinado no login. Promover ou
+desativar alguém vale na chamada seguinte, sem precisar de re-login e sem esperar token expirar.
+
+**Toda rota mutante declara a sua permissão.** Isso não é promessa de code review: as rotas são uma
+tabela de dados em `cmd/api/routes.go`, e `cmd/api/routes_test.go` varre a tabela e falha se alguma
+rota mutante não declarar `RequirePerm`. As quatro exceções legítimas (register, login, logout,
+change-password) estão em `authExemptMutations`, cada uma com o motivo escrito.
+
+### Escopo por loja
+
+`scope_all_stores = true` (o default) alcança todas as lojas. Com `false`, o alcance é a lista em
+`user_stores`, carregada no ator pelo middleware de sessão — e **somente nesse caso**: quem tem
+escopo total, o caso comum, não paga essa query.
+
+A filtragem acontece **no banco**, por um helper único (`repository/postgres.ScopeStores`):
+
+- `admin` ou `scope_all_stores` → query sem filtro
+- sem escopo total e **sem nenhuma loja** → `1 = 0`, ou seja, lista vazia. Devolver a query sem
+  filtro aqui seria dar acesso a tudo justamente a quem não tem acesso a nada.
+- caso contrário → `WHERE <coluna> IN (...)`
+
+Filtrar em memória depois de carregar é **proibido**. Recurso fora do escopo responde **404**,
+nunca 403 — um 403 confirmaria que o recurso existe.
+
+Ao voltar para `scope_all_stores = true`, os vínculos em `user_stores` são **apagados**. Guardá-los
+faria um futuro `false` restaurar em silêncio um acesso que ninguém pediu de novo.
+
+**A única trava de auto-proteção:** um admin não pode rebaixar a própria role nem se desativar
+(→ 422). Ela é suficiente para a instalação nunca ficar sem admin, porque quem mexe já é admin e
+não consegue remover a si mesmo. Um admin *pode* mexer em outro admin.
+
+### CLI (`cmd/cli`)
+
+O CLI é a saída de emergência: roda com acesso ao shell e à DSN, então **não** aplica as travas de
+RBAC da API — quem chega ali já tem privilégio total. É como se recupera uma instalação que ficou
+sem admin.
+
+```bash
+make create-admin EMAIL=ana@example.com PASSWORD=senha_com_12_ou_mais
+make admin EMAIL=ana@example.com               # promove a admin
+make reset-password EMAIL=ana@example.com      # gera e imprime uma senha nova
+make reset-password EMAIL=ana@example.com PASSWORD=escolhida_por_mim
+```
+
+`create-admin` reaproveita o `Register` (que nasce viewer) e promove em seguida, em vez de duplicar
+hashing e normalização de e-mail — duplicar é como os dois caminhos divergem meses depois em só um
+deles. `reset-password` não exige a senha atual e derruba **todas** as sessões do usuário; não há
+reset por token porque não há e-mail neste plano.
 
 ### Como a autenticação funciona
 

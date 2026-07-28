@@ -33,6 +33,7 @@ type SessionOptions struct {
 // nao pode".
 func Session(
 	sessions repository.SessionRepository,
+	userStores repository.UserStoreRepository,
 	opts SessionOptions,
 ) func(http.Handler) http.Handler {
 	now := opts.Now
@@ -90,6 +91,21 @@ func Session(
 			}
 
 			actor := user.Actor()
+
+			// StoreIDs so e carregado quando faz diferenca. Para quem tem escopo
+			// total — o caso comum — essa query nao acontece.
+			if !actor.ScopeAllStores && actor.Role != authz.RoleAdmin {
+				storeIDs, err := userStores.StoreIDsFor(ctx, actor.UserID)
+				if err != nil {
+					// Nao da para seguir sem saber o escopo: continuar com a lista
+					// vazia mostraria "nenhuma loja" como se fosse a verdade, e
+					// continuar sem filtro mostraria todas. As duas mentem.
+					platform.WriteError(w, r, err)
+					return
+				}
+				actor.StoreIDs = storeIDs
+			}
+
 			ctx = authz.WithActor(ctx, actor)
 			ctx = platform.WithUserID(ctx, actor.UserID.String())
 			ctx = platform.WithSessionID(ctx, session.ID.String())

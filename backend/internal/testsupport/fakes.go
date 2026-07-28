@@ -8,11 +8,13 @@ package testsupport
 
 import (
 	"context"
+	"sort"
 	"sync"
 	"time"
 
 	"github.com/google/uuid"
 
+	"planograma/backend/internal/domain/authz"
 	"planograma/backend/internal/domain/derr"
 	"planograma/backend/internal/domain/entity"
 	"planograma/backend/internal/domain/repository"
@@ -92,6 +94,42 @@ func (r *UserRepo) TouchLastLogin(_ context.Context, id uuid.UUID, at time.Time)
 	if u, ok := r.byID[id]; ok {
 		u.LastLoginAt = &at
 	}
+	return nil
+}
+
+func (r *UserRepo) List(_ context.Context) ([]entity.User, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	out := make([]entity.User, 0, len(r.byID))
+	for _, u := range r.byID {
+		if u.DeletedAt == nil {
+			out = append(out, *u)
+		}
+	}
+	// Mais novos primeiro, como o repository de verdade.
+	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) })
+	return out, nil
+}
+
+func (r *UserRepo) UpdateAdminFields(_ context.Context, id uuid.UUID, in repository.AdminFields) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	u, ok := r.byID[id]
+	if !ok || u.DeletedAt != nil {
+		return derr.NotFound("usuario nao encontrado")
+	}
+	if in.Role != nil {
+		u.Role = authz.Role(*in.Role)
+	}
+	if in.ScopeAllStores != nil {
+		u.ScopeAllStores = *in.ScopeAllStores
+	}
+	if in.Status != nil {
+		u.Status = *in.Status
+	}
+	u.UpdatedAt = u.UpdatedAt.Add(time.Second)
 	return nil
 }
 
@@ -238,8 +276,68 @@ func (r *SessionRepo) Put(s entity.Session) {
 	r.byID[s.ID] = &s
 }
 
+// UserStoreRepo e um UserStoreRepository in-memory.
+type UserStoreRepo struct {
+	mu sync.Mutex
+	// byUser guarda o vinculo usuario -> lojas.
+	byUser map[uuid.UUID][]uuid.UUID
+	// Stores sao as lojas que "existem", para ExistingStoreIDs.
+	Stores map[uuid.UUID]struct{}
+	// FailStoreIDsFor, quando setado, faz StoreIDsFor devolver este erro.
+	FailStoreIDsFor error
+}
+
+func NewUserStoreRepo() *UserStoreRepo {
+	return &UserStoreRepo{
+		byUser: make(map[uuid.UUID][]uuid.UUID),
+		Stores: make(map[uuid.UUID]struct{}),
+	}
+}
+
+func (r *UserStoreRepo) StoreIDsFor(_ context.Context, userID uuid.UUID) ([]uuid.UUID, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.FailStoreIDsFor != nil {
+		return nil, r.FailStoreIDsFor
+	}
+	return append([]uuid.UUID(nil), r.byUser[userID]...), nil
+}
+
+func (r *UserStoreRepo) Replace(_ context.Context, userID uuid.UUID, storeIDs []uuid.UUID) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(storeIDs) == 0 {
+		delete(r.byUser, userID)
+		return nil
+	}
+	r.byUser[userID] = append([]uuid.UUID(nil), storeIDs...)
+	return nil
+}
+
+func (r *UserStoreRepo) ExistingStoreIDs(_ context.Context, storeIDs []uuid.UUID) ([]uuid.UUID, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var found []uuid.UUID
+	for _, id := range storeIDs {
+		if _, ok := r.Stores[id]; ok {
+			found = append(found, id)
+		}
+	}
+	return found, nil
+}
+
+// AddStore registra uma loja como existente e devolve o id.
+func (r *UserStoreRepo) AddStore() uuid.UUID {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	id := uuid.New()
+	r.Stores[id] = struct{}{}
+	return id
+}
+
 // Compile-time: os dublês precisam satisfazer as interfaces de verdade.
 var (
-	_ repository.UserRepository    = (*UserRepo)(nil)
-	_ repository.SessionRepository = (*SessionRepo)(nil)
+	_ repository.UserRepository      = (*UserRepo)(nil)
+	_ repository.SessionRepository   = (*SessionRepo)(nil)
+	_ repository.UserStoreRepository = (*UserStoreRepo)(nil)
 )

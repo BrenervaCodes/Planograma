@@ -20,12 +20,13 @@ import (
 )
 
 type sessionFixture struct {
-	users    *testsupport.UserRepo
-	sessions *testsupport.SessionRepo
-	clock    *clock
-	userID   uuid.UUID
-	token    string
-	session  entity.Session
+	users      *testsupport.UserRepo
+	sessions   *testsupport.SessionRepo
+	userStores *testsupport.UserStoreRepo
+	clock      *clock
+	userID     uuid.UUID
+	token      string
+	session    entity.Session
 }
 
 // newSessionFixture monta um usuario ativo com uma sessao valida.
@@ -35,6 +36,7 @@ func newSessionFixture(t *testing.T) *sessionFixture {
 	c := newClock()
 	users := testsupport.NewUserRepo()
 	sessions := testsupport.NewSessionRepo(users)
+	userStores := testsupport.NewUserStoreRepo()
 
 	userID := uuid.New()
 	users.Put(entity.User{
@@ -57,7 +59,7 @@ func newSessionFixture(t *testing.T) *sessionFixture {
 	sessions.Put(session)
 
 	return &sessionFixture{
-		users: users, sessions: sessions, clock: c,
+		users: users, sessions: sessions, userStores: userStores, clock: c,
 		userID: userID, token: token, session: session,
 	}
 }
@@ -77,7 +79,7 @@ func (f *sessionFixture) call(t *testing.T, cookieValue string) (*httptest.Respo
 		})
 	})
 
-	h := middleware.RequestID(middleware.Session(f.sessions, middleware.SessionOptions{
+	h := middleware.RequestID(middleware.Session(f.sessions, f.userStores, middleware.SessionOptions{
 		TTL: 168 * time.Hour, CookieSecure: false, Now: f.clock.now,
 	})(protected))
 

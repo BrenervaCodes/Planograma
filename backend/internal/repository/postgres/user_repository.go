@@ -77,6 +77,41 @@ func (r *userRepository) TouchLastLogin(ctx context.Context, id uuid.UUID, at ti
 	return nil
 }
 
+func (r *userRepository) List(ctx context.Context) ([]entity.User, error) {
+	var users []entity.User
+	if err := r.db.WithContext(ctx).
+		Where("deleted_at IS NULL").
+		Order("created_at DESC").
+		Find(&users).Error; err != nil {
+		return nil, fmt.Errorf("listar usuarios: %w", err)
+	}
+	return users, nil
+}
+
+func (r *userRepository) UpdateAdminFields(ctx context.Context, id uuid.UUID, in repository.AdminFields) error {
+	updates := map[string]any{"updated_at": gorm.Expr("NOW()")}
+	if in.Role != nil {
+		updates["role"] = *in.Role
+	}
+	if in.ScopeAllStores != nil {
+		updates["scope_all_stores"] = *in.ScopeAllStores
+	}
+	if in.Status != nil {
+		updates["status"] = *in.Status
+	}
+
+	res := r.db.WithContext(ctx).Model(&entity.User{}).
+		Where("id = ? AND deleted_at IS NULL", id).
+		Updates(updates)
+	if res.Error != nil {
+		return fmt.Errorf("atualizar usuario: %w", res.Error)
+	}
+	if res.RowsAffected == 0 {
+		return derr.NotFound("usuario nao encontrado")
+	}
+	return nil
+}
+
 func userOrNotFound(u *entity.User, err error) (*entity.User, error) {
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {

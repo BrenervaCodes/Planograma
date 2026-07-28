@@ -275,6 +275,37 @@ func (s *AuthService) ChangePassword(
 	return nil
 }
 
+// ResetPassword define uma senha nova sem exigir a atual, e derruba **todas** as
+// sessoes do usuario.
+//
+// Existe para o CLI (`reset-password`), que e a saida para senha esquecida — nao
+// ha e-mail neste plano, logo nao ha reset por token. Nao e exposta em rota HTTP:
+// pela API, a troca de senha exige a senha atual.
+func (s *AuthService) ResetPassword(ctx context.Context, rawEmail, newPassword string) (*entity.User, error) {
+	if d := validatePassword(newPassword, "password"); d != nil {
+		return nil, derr.Validation("senha invalida", *d)
+	}
+
+	user, err := s.users.FindByEmail(ctx, NormalizeEmail(rawEmail))
+	if err != nil {
+		return nil, err
+	}
+
+	hash, err := s.hasher.Hash(newPassword)
+	if err != nil {
+		return nil, derr.Internal("gerar hash de senha", err)
+	}
+	if err := s.users.UpdatePasswordHash(ctx, user.ID, hash); err != nil {
+		return nil, err
+	}
+
+	// uuid.Nil como "manter": nenhuma sessao tem esse id, entao todas caem.
+	if err := s.sessions.DeleteAllForUserExcept(ctx, user.ID, uuid.Nil); err != nil {
+		return nil, err
+	}
+	return user, nil
+}
+
 // NormalizeEmail e a normalizacao canonica: trim + lower. Usada no cadastro, no
 // login e como chave do rate limit por credencial — as tres tem que concordar,
 // senao o limite por e-mail e furado trocando a caixa das letras.
