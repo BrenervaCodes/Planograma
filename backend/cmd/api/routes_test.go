@@ -12,9 +12,20 @@ import (
 
 // tabela monta a tabela de rotas com handlers vazios: estes testes inspecionam
 // **metadado** de rota, nunca chamam o handler, e por isso nao precisam de banco.
+//
+// allowOpenRegistration = true e o default de dev; a variante com false tem o
+// proprio teste.
 func tabela(t *testing.T) []route {
 	t.Helper()
-	return routeTable(&handler.HealthHandler{}, &handler.AuthHandler{}, &handler.UserHandler{})
+	return tabelaCom(t, true)
+}
+
+func tabelaCom(t *testing.T, allowOpenRegistration bool) []route {
+	t.Helper()
+	return routeTable(
+		&handler.HealthHandler{}, &handler.AuthHandler{}, &handler.UserHandler{},
+		allowOpenRegistration,
+	)
 }
 
 func chave(rt route) string { return rt.method + " " + rt.pattern }
@@ -132,15 +143,62 @@ func TestRotasComArgon2TemLimiteDeAuth(t *testing.T) {
 	esperado := map[string]bool{
 		"POST /api/auth/register": true,
 		"POST /api/auth/login":    true,
-		// change-password tambem roda Argon2, mas o limite dela e por *usuario* e
-		// so pode ser aplicado depois de haver ator — por isso mora no handler, nao
-		// aqui na tabela.
+		// change-password e POST /api/users tambem rodam Argon2, mas o limite delas
+		// e por *usuario* e so pode ser aplicado depois de haver ator — por isso
+		// mora no handler, nao aqui na tabela.
 		"POST /api/auth/change-password": false,
+		"POST /api/users":                false,
 	}
 
 	for _, rt := range tabela(t) {
 		if want, ok := esperado[chave(rt)]; ok {
 			assert.Equal(t, want, rt.authRateLimit, "rota %s", chave(rt))
 		}
+	}
+}
+
+// Criterio de aceite da F3.1: com ALLOW_OPEN_REGISTRATION=false, a rota de
+// auto-registro **nao existe**.
+//
+// Omitir e mais forte que responder 404 no handler: a resposta fica byte a byte
+// igual a de qualquer caminho inexistente. Um 404 "especial" ainda revelaria que a
+// rota existe, que e justamente o que o plano quer evitar ao pedir 404 em vez de
+// 403.
+func TestRegistroFechadoOmiteARota(t *testing.T) {
+	const register = "POST /api/auth/register"
+
+	aberto := make(map[string]struct{})
+	for _, rt := range tabelaCom(t, true) {
+		aberto[chave(rt)] = struct{}{}
+	}
+	_, existe := aberto[register]
+	assert.True(t, existe, "com registro aberto, a rota tem que existir")
+
+	fechado := make(map[string]struct{})
+	for _, rt := range tabelaCom(t, false) {
+		fechado[chave(rt)] = struct{}{}
+	}
+	_, existe = fechado[register]
+	assert.False(t, existe, "com registro fechado, a rota nao pode estar registrada")
+
+	// A criacao por admin segue funcionando: e o outro caminho de criacao.
+	_, existe = fechado["POST /api/users"]
+	assert.True(t, existe, "fechar o auto-registro nao pode afetar a criacao por admin")
+
+	// Nada mais muda entre os dois modos.
+	assert.Len(t, fechado, len(aberto)-1)
+}
+
+// A tabela com registro fechado continua respeitando todas as invariantes.
+func TestRegistroFechadoMantemAsInvariantes(t *testing.T) {
+	for _, rt := range tabelaCom(t, false) {
+		if !isMutating(rt.method) {
+			continue
+		}
+		k := chave(rt)
+		if _, isento := authExemptMutations[k]; isento {
+			continue
+		}
+		assert.NotEmpty(t, rt.perm, "rota mutante %s sem permissao", k)
 	}
 }

@@ -45,12 +45,18 @@ type route struct {
 
 // routeTable e a tabela completa. Recebe os handlers para os testes conseguirem
 // montar a tabela sem banco — eles inspecionam metadado, nao chamam handler.
+//
+// allowOpenRegistration = false **omite** a rota de auto-registro, em vez de
+// registra-la e responder 404 no handler. Assim a resposta e byte a byte a mesma
+// de qualquer caminho inexistente: um 404 "especial" ainda revelaria que a rota
+// existe, que e justamente o que o §F3.1 quer evitar ao pedir 404 em vez de 403.
 func routeTable(
 	health *handler.HealthHandler,
 	auth *handler.AuthHandler,
 	users *handler.UserHandler,
+	allowOpenRegistration bool,
 ) []route {
-	return []route{
+	routes := []route{
 		// Operacionais: publicos e fora do rate limit.
 		{method: http.MethodGet, pattern: "/api/health", auth: authPublic, skipGlobalRateLimit: true, handler: health.Health},
 		{method: http.MethodGet, pattern: "/api/ready", auth: authPublic, skipGlobalRateLimit: true, handler: health.Ready},
@@ -60,7 +66,6 @@ func routeTable(
 		// proposito: a credencial vem no corpo, e exigir permissao para se
 		// autenticar seria circular. Logout e change-password agem sobre a
 		// propria sessao de quem chama — nao ha o que autorizar alem de ter sessao.
-		{method: http.MethodPost, pattern: "/api/auth/register", auth: authPublic, authRateLimit: true, handler: auth.Register},
 		{method: http.MethodPost, pattern: "/api/auth/login", auth: authPublic, authRateLimit: true, handler: auth.Login},
 		{method: http.MethodPost, pattern: "/api/auth/logout", auth: authSession, handler: auth.Logout},
 		{method: http.MethodGet, pattern: "/api/auth/me", auth: authSession, handler: auth.Me},
@@ -68,8 +73,17 @@ func routeTable(
 
 		// Gestao de usuarios.
 		{method: http.MethodGet, pattern: "/api/users", auth: authSession, perm: authz.UserManage, handler: users.List},
+		{method: http.MethodPost, pattern: "/api/users", auth: authSession, perm: authz.UserManage, handler: users.Create},
 		{method: http.MethodPatch, pattern: "/api/users/{id}", auth: authSession, perm: authz.UserManage, handler: users.Patch},
 	}
+
+	if allowOpenRegistration {
+		routes = append(routes, route{
+			method: http.MethodPost, pattern: "/api/auth/register",
+			auth: authPublic, authRateLimit: true, handler: auth.Register,
+		})
+	}
+	return routes
 }
 
 // authExemptMutations sao as rotas mutantes que legitimamente nao declaram

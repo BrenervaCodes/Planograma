@@ -122,11 +122,11 @@ func newAPI(t *testing.T, opts apiOptions) *api {
 		SessionAbsoluteTTL: 720 * time.Hour,
 	})
 
-	userService := service.NewUserService(users, userStores, log)
+	userService := service.NewUserService(users, userStores, hasher, log)
 
 	authLimiter := middleware.NewLimiter(opts.authLimit, nil)
 	authHandler := handler.NewAuthHandler(authService, authLimiter, false, nil)
-	userHandler := handler.NewUserHandler(userService)
+	userHandler := handler.NewUserHandler(userService, authLimiter)
 	probe := &actorProbe{}
 
 	r := chi.NewRouter()
@@ -155,6 +155,8 @@ func newAPI(t *testing.T, opts apiOptions) *api {
 			// Mesma cadeia do cmd/api: RequirePerm depois da sessao.
 			priv.With(middleware.RequirePerm(authz.UserManage)).
 				Get("/users", userHandler.List)
+			priv.With(middleware.RequirePerm(authz.UserManage)).
+				Post("/users", userHandler.Create)
 			priv.With(middleware.RequirePerm(authz.UserManage)).
 				Patch("/users/{id}", userHandler.Patch)
 		})

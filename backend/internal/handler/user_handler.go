@@ -9,6 +9,7 @@ import (
 	"planograma/backend/internal/domain/authz"
 	"planograma/backend/internal/domain/derr"
 	"planograma/backend/internal/handler/dto"
+	"planograma/backend/internal/middleware"
 	"planograma/backend/internal/platform"
 	"planograma/backend/internal/service"
 )
@@ -17,10 +18,71 @@ import (
 // declarada no registro em cmd/api.
 type UserHandler struct {
 	users *service.UserService
+	// credLimiter aplica RATE_LIMIT_AUTH por usuario no POST. Ver Create.
+	credLimiter *middleware.Limiter
 }
 
-func NewUserHandler(users *service.UserService) *UserHandler {
-	return &UserHandler{users: users}
+func NewUserHandler(users *service.UserService, credLimiter *middleware.Limiter) *UserHandler {
+	return &UserHandler{users: users, credLimiter: credLimiter}
+}
+
+// Create cria um usuario com a role definida pelo admin.
+func (h *UserHandler) Create(w http.ResponseWriter, r *http.Request) {
+	actor, ok := authz.ActorFrom(r.Context())
+	if !ok {
+		platform.WriteError(w, r, derr.Unauthenticated("sessao ausente ou expirada"))
+		return
+	}
+
+	// Esta rota roda Argon2: 64 MiB e ~100 ms por chamada. Sem limite, um laco
+	// aqui derruba o processo por memoria muito antes de o limite global de
+	// 600/min reclamar. A chave e o usuario, nao o IP: um admin legitimo atras de
+	// NAT nao deve gastar o orcamento de outro.
+	if !h.allow(w, r, "user:"+actor.UserID.String()) {
+		return
+	}
+
+	var req dto.CreateUserRequest
+	if err := platform.DecodeJSON(r, &req); err != nil {
+		platform.WriteError(w, r, err)
+		return
+	}
+
+	in := service.CreateInput{
+		Name:           req.Name,
+		Email:          req.Email,
+		Password:       req.Password,
+		Role:           req.Role,
+		ScopeAllStores: req.ScopeAllStores,
+	}
+	if req.StoreIDs != nil {
+		ids, err := parseUUIDs(*req.StoreIDs)
+		if err != nil {
+			platform.WriteError(w, r, err)
+			return
+		}
+		in.StoreIDs = &ids
+	}
+
+	created, storeIDs, err := h.users.Create(r.Context(), actor, in)
+	if err != nil {
+		platform.WriteError(w, r, err)
+		return
+	}
+	platform.WriteJSON(w, r, http.StatusCreated, dto.AdminUserFrom(*created, storeIDs))
+}
+
+func (h *UserHandler) allow(w http.ResponseWriter, r *http.Request, key string) bool {
+	if h.credLimiter == nil {
+		return true
+	}
+	d := h.credLimiter.Allow("auth:" + key)
+	middleware.WriteRateLimitHeaders(w, d)
+	if !d.Allowed {
+		platform.WriteError(w, r, middleware.TooManyRequests(d))
+		return false
+	}
+	return true
 }
 
 // List devolve um **array puro**, nao um envelope {data, meta} — e o contrato que

@@ -3,7 +3,9 @@ package handler_test
 import (
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -268,4 +270,237 @@ func TestUsers_EscopoTotalNaoCarregaLojas(t *testing.T) {
 	require.NotNil(t, actor)
 	assert.True(t, actor.ScopeAllStores)
 	assert.Empty(t, actor.StoreIDs)
+}
+
+// --- F3.1: POST /api/users ---
+
+// Criterio de aceite: admin cria um editor -> 201, e o novo usuario loga.
+//
+// A outra metade do criterio — "e escreve" — depende de rota de escrita de
+// dominio, que so existe na F4. O que da para afirmar aqui e que o novo usuario
+// carrega as permissoes de escrita.
+func TestUsersCreate_AdminCriaEditor(t *testing.T) {
+	a := newAPI(t, apiOptions{})
+	_, adminCookie := a.loginAs(t, authz.RoleAdmin, "admin@example.com")
+
+	rec := a.do(t, http.MethodPost, "/api/users",
+		`{"name":"Bia Editora","email":"  BIA@Example.COM ","password":"`+validPassword+`",
+		  "role":"editor","scope_all_stores":true}`, adminCookie)
+
+	require.Equal(t, http.StatusCreated, rec.Code, "corpo: %s", rec.Body.String())
+
+	var body map[string]any
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+	assert.Equal(t, "Bia Editora", body["name"])
+	assert.Equal(t, "bia@example.com", body["email"], "e-mail normalizado")
+	assert.Equal(t, "editor", body["role"])
+	assert.Equal(t, "active", body["status"])
+	assert.Equal(t, true, body["scope_all_stores"])
+	assert.NotEmpty(t, body["created_date"])
+
+	// Nunca devolve password_hash.
+	assert.NotContains(t, body, "password_hash")
+	assert.NotContains(t, body, "password")
+	assert.NotContains(t, rec.Body.String(), "argon2")
+
+	// O novo usuario loga.
+	login := a.do(t, http.MethodPost, "/api/auth/login",
+		`{"email":"bia@example.com","password":"`+validPassword+`"}`)
+	require.Equal(t, http.StatusOK, login.Code)
+
+	// E carrega as permissoes de escrita de dominio.
+	actor := a.actorFor(t, sessionCookie(t, login))
+	require.NotNil(t, actor)
+	assert.Equal(t, authz.RoleEditor, actor.Role)
+	for _, p := range []authz.Perm{authz.StoreWrite, authz.ProductWrite, authz.PlanoWrite, authz.FileWrite} {
+		assert.True(t, actor.Can(p), "o editor criado tem que poder %s", p)
+	}
+	assert.False(t, actor.Can(authz.UserManage), "editor nao gerencia usuarios")
+}
+
+// Criterio de aceite: editor ou viewer chamando POST /api/users -> 403.
+func TestUsersCreate_SemPermissao403(t *testing.T) {
+	for _, role := range []authz.Role{authz.RoleEditor, authz.RoleViewer} {
+		t.Run(string(role), func(t *testing.T) {
+			a := newAPI(t, apiOptions{})
+			_, cookie := a.loginAs(t, role, "quem@example.com")
+
+			rec := a.do(t, http.MethodPost, "/api/users",
+				`{"name":"Bia","email":"bia@example.com","password":"`+validPassword+`","role":"admin"}`,
+				cookie)
+
+			require.Equal(t, http.StatusForbidden, rec.Code)
+
+			var body platform.ErrorBody
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+			assert.Equal(t, "forbidden", body.Error)
+
+			// E nada foi criado.
+			_, err := a.users.FindByEmail(t.Context(), "bia@example.com")
+			assert.Error(t, err)
+		})
+	}
+}
+
+func TestUsersCreate_SemSessao401(t *testing.T) {
+	a := newAPI(t, apiOptions{})
+
+	rec := a.do(t, http.MethodPost, "/api/users",
+		`{"name":"Bia","email":"bia@example.com","password":"`+validPassword+`","role":"admin"}`)
+	assert.Equal(t, http.StatusUnauthorized, rec.Code)
+}
+
+// Criterio de aceite: e-mail repetido -> 409.
+func TestUsersCreate_EmailRepetido409(t *testing.T) {
+	a := newAPI(t, apiOptions{})
+	_, cookie := a.loginAs(t, authz.RoleAdmin, "admin@example.com")
+	a.putUser(t, "bia@example.com", validPassword)
+
+	rec := a.do(t, http.MethodPost, "/api/users",
+		`{"name":"Outra Bia","email":"BIA@EXAMPLE.COM","password":"`+validPassword+`","role":"editor"}`,
+		cookie)
+
+	require.Equal(t, http.StatusConflict, rec.Code)
+
+	var body platform.ErrorBody
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+	assert.Equal(t, "conflict", body.Error)
+	require.NotEmpty(t, body.Details)
+	assert.Equal(t, "email", body.Details[0].Field)
+	assert.Equal(t, "duplicated", body.Details[0].Code)
+}
+
+// Criterio de aceite: senha de 8 caracteres -> 400 com details apontando o campo.
+func TestUsersCreate_SenhaCurta400(t *testing.T) {
+	a := newAPI(t, apiOptions{})
+	_, cookie := a.loginAs(t, authz.RoleAdmin, "admin@example.com")
+
+	rec := a.do(t, http.MethodPost, "/api/users",
+		`{"name":"Bia","email":"bia@example.com","password":"12345678","role":"editor"}`, cookie)
+
+	require.Equal(t, http.StatusBadRequest, rec.Code)
+
+	var body platform.ErrorBody
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+	assert.Equal(t, "validation_error", body.Error)
+	require.NotEmpty(t, body.Details)
+	assert.Equal(t, "password", body.Details[0].Field)
+	assert.Contains(t, body.Details[0].Message, "12", "a mensagem tem que dizer o minimo")
+}
+
+// Criterio de aceite: role "superadmin" -> 400.
+func TestUsersCreate_RoleInvalida400(t *testing.T) {
+	a := newAPI(t, apiOptions{})
+	_, cookie := a.loginAs(t, authz.RoleAdmin, "admin@example.com")
+
+	for _, corpo := range []string{
+		`{"name":"Bia","email":"bia@example.com","password":"` + validPassword + `","role":"superadmin"}`,
+		`{"name":"Bia","email":"bia@example.com","password":"` + validPassword + `","role":""}`,
+		// role ausente tambem e 400: nao existe default.
+		`{"name":"Bia","email":"bia@example.com","password":"` + validPassword + `"}`,
+	} {
+		rec := a.do(t, http.MethodPost, "/api/users", corpo, cookie)
+		require.Equal(t, http.StatusBadRequest, rec.Code, "corpo: %s", corpo)
+
+		var body platform.ErrorBody
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+		assert.Equal(t, "role", body.Details[0].Field)
+	}
+}
+
+func TestUsersCreate_AdminCriaAdminQueGerencia(t *testing.T) {
+	a := newAPI(t, apiOptions{})
+	_, cookie := a.loginAs(t, authz.RoleAdmin, "admin@example.com")
+
+	rec := a.do(t, http.MethodPost, "/api/users",
+		`{"name":"Outro Admin","email":"admin2@example.com","password":"`+validPassword+`",
+		  "role":"admin","scope_all_stores":true}`, cookie)
+	require.Equal(t, http.StatusCreated, rec.Code)
+
+	login := a.do(t, http.MethodPost, "/api/auth/login",
+		`{"email":"admin2@example.com","password":"`+validPassword+`"}`)
+	require.Equal(t, http.StatusOK, login.Code)
+
+	assert.Equal(t, http.StatusOK,
+		a.do(t, http.MethodGet, "/api/users", "", sessionCookie(t, login)).Code,
+		"o admin criado gerencia usuarios")
+}
+
+func TestUsersCreate_ComEscopoPorLoja(t *testing.T) {
+	a := newAPI(t, apiOptions{})
+	_, cookie := a.loginAs(t, authz.RoleAdmin, "admin@example.com")
+	loja := a.userStores.AddStore()
+
+	rec := a.do(t, http.MethodPost, "/api/users",
+		`{"name":"Bia","email":"bia@example.com","password":"`+validPassword+`",
+		  "role":"editor","scope_all_stores":false,"store_ids":["`+loja.String()+`"]}`, cookie)
+
+	require.Equal(t, http.StatusCreated, rec.Code, "corpo: %s", rec.Body.String())
+
+	var body map[string]any
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+	assert.Equal(t, false, body["scope_all_stores"])
+	assert.Equal(t, []any{loja.String()}, body["store_ids"])
+
+	login := a.do(t, http.MethodPost, "/api/auth/login",
+		`{"email":"bia@example.com","password":"`+validPassword+`"}`)
+	require.Equal(t, http.StatusOK, login.Code)
+
+	actor := a.actorFor(t, sessionCookie(t, login))
+	require.NotNil(t, actor)
+	assert.Equal(t, []uuid.UUID{loja}, actor.StoreIDs)
+}
+
+func TestUsersCreate_LojaInexistente422(t *testing.T) {
+	a := newAPI(t, apiOptions{})
+	_, cookie := a.loginAs(t, authz.RoleAdmin, "admin@example.com")
+	fantasma := uuid.New()
+
+	rec := a.do(t, http.MethodPost, "/api/users",
+		`{"name":"Bia","email":"bia@example.com","password":"`+validPassword+`",
+		  "role":"editor","scope_all_stores":false,"store_ids":["`+fantasma.String()+`"]}`, cookie)
+
+	require.Equal(t, http.StatusUnprocessableEntity, rec.Code)
+
+	var body platform.ErrorBody
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+	assert.Equal(t, "store_ids", body.Details[0].Field)
+	assert.Equal(t, fantasma.String(), body.Details[0].Message)
+
+	// Nenhum usuario orfao ficou para tras.
+	_, err := a.users.FindByEmail(t.Context(), "bia@example.com")
+	assert.Error(t, err)
+}
+
+// A rota roda Argon2 (64 MiB, ~100 ms). Sem limite por usuario, um laco aqui
+// derruba o processo por memoria antes de o limite global de 600/min reclamar.
+func TestUsersCreate_RateLimitPorUsuario(t *testing.T) {
+	a := newAPI(t, apiOptions{authLimit: platform.RateLimit{Count: 4, Window: 15 * time.Minute}})
+	_, cookie := a.loginAs(t, authz.RoleAdmin, "admin@example.com")
+
+	var ultimo int
+	for i := range 10 {
+		rec := a.do(t, http.MethodPost, "/api/users",
+			`{"name":"Usuario `+strconv.Itoa(i)+`","email":"u`+strconv.Itoa(i)+`@example.com",
+			  "password":"`+validPassword+`","role":"viewer","scope_all_stores":true}`, cookie)
+		ultimo = rec.Code
+	}
+	assert.Equal(t, http.StatusTooManyRequests, ultimo)
+}
+
+// O log registra quem criou quem, sem vazar a senha.
+func TestUsersCreate_AuditaSemVazarSenha(t *testing.T) {
+	a := newAPI(t, apiOptions{})
+	_, cookie := a.loginAs(t, authz.RoleAdmin, "admin@example.com")
+
+	rec := a.do(t, http.MethodPost, "/api/users",
+		`{"name":"Bia","email":"bia@example.com","password":"`+validPassword+`",
+		  "role":"editor","scope_all_stores":true}`, cookie)
+	require.Equal(t, http.StatusCreated, rec.Code)
+
+	logs := a.logs.String()
+	assert.Contains(t, logs, "usuario criado por admin")
+	assert.Contains(t, logs, "created_id")
+	assert.NotContains(t, logs, validPassword)
+	assert.NotContains(t, logs, "$argon2id$")
 }

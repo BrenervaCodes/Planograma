@@ -27,9 +27,14 @@ type User struct {
 	ScopeAllStores bool       `gorm:"column:scope_all_stores"`
 	Status         string     `gorm:"column:status"`
 	LastLoginAt    *time.Time `gorm:"column:last_login_at"`
-	CreatedAt      time.Time  `gorm:"column:created_at"`
-	UpdatedAt      time.Time  `gorm:"column:updated_at"`
-	DeletedAt      *time.Time `gorm:"column:deleted_at"`
+
+	// CreatedBy e nil para quem se auto-registrou e para o usuario do seed:
+	// eles nao tem criador.
+	CreatedBy *uuid.UUID `gorm:"column:created_by"`
+
+	CreatedAt time.Time  `gorm:"column:created_at"`
+	UpdatedAt time.Time  `gorm:"column:updated_at"`
+	DeletedAt *time.Time `gorm:"column:deleted_at"`
 }
 
 // TableName fixa o nome da tabela sem depender da pluralizacao do GORM.

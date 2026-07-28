@@ -20,6 +20,7 @@ import (
 	"gorm.io/gorm"
 
 	"planograma/backend/internal/crypto"
+	"planograma/backend/internal/domain/derr"
 	"planograma/backend/internal/handler"
 	"planograma/backend/internal/middleware"
 	"planograma/backend/internal/platform"
@@ -116,13 +117,13 @@ func newRouter(cfg platform.Config, log zerolog.Logger, db *gorm.DB) (http.Handl
 		SessionTTL:         cfg.SessionTTL,
 		SessionAbsoluteTTL: cfg.SessionAbsoluteTTL,
 	})
-	userService := service.NewUserService(users, userStores, log)
+	userService := service.NewUserService(users, userStores, hasher, log)
 
 	authLimiter := middleware.NewLimiter(cfg.RateLimitAuth, nil)
 	globalLimiter := middleware.NewLimiter(cfg.RateLimitGlobal, nil)
 
 	authHandler := handler.NewAuthHandler(authService, authLimiter, cfg.CookieSecure, nil)
-	userHandler := handler.NewUserHandler(userService)
+	userHandler := handler.NewUserHandler(userService, authLimiter)
 	health := handler.NewHealthHandler(
 		func(ctx context.Context) error { return platform.Ping(ctx, db) },
 		buildInfo(),
@@ -138,7 +139,21 @@ func newRouter(cfg platform.Config, log zerolog.Logger, db *gorm.DB) (http.Handl
 	r.Use(middleware.CORS(cfg.CORSAllowedOrigins))
 	r.Use(middleware.BodyLimit(cfg.MaxJSONBodyBytes))
 
-	mount(r, routeTable(health, authHandler, userHandler), routeDeps{
+	// Caminho inexistente responde JSON, como o resto da API. Sem isso o chi
+	// devolve texto puro, e a omissao da rota de registro (quando
+	// ALLOW_OPEN_REGISTRATION=false) seria distinguivel de um 404 comum.
+	r.NotFound(func(w http.ResponseWriter, req *http.Request) {
+		platform.WriteError(w, req, derr.NotFound("recurso nao encontrado"))
+	})
+	r.MethodNotAllowed(func(w http.ResponseWriter, req *http.Request) {
+		platform.WriteError(w, req, derr.NotFound("recurso nao encontrado"))
+	})
+
+	if !cfg.AllowOpenRegistration {
+		log.Warn().Msg("ALLOW_OPEN_REGISTRATION=false: POST /api/auth/register nao esta registrada")
+	}
+
+	mount(r, routeTable(health, authHandler, userHandler, cfg.AllowOpenRegistration), routeDeps{
 		globalLimiter: globalLimiter,
 		authLimiter:   authLimiter,
 		requireSession: middleware.Session(sessions, userStores, middleware.SessionOptions{

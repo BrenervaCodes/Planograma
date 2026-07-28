@@ -41,6 +41,7 @@ type AuthService struct {
 	users    repository.UserRepository
 	sessions repository.SessionRepository
 	hasher   *crypto.Hasher
+	factory  *userFactory
 	log      zerolog.Logger
 
 	ttl         time.Duration
@@ -72,6 +73,7 @@ func NewAuthService(
 		users:       users,
 		sessions:    sessions,
 		hasher:      hasher,
+		factory:     newUserFactory(users, hasher, now),
 		log:         log,
 		ttl:         opts.SessionTTL,
 		absoluteTTL: opts.SessionAbsoluteTTL,
@@ -86,54 +88,22 @@ type RegisterInput struct {
 	Password string
 }
 
-// Register cria um usuario com role viewer e escopo total.
+// Register e o auto-registro publico. Delega ao caminho unico de criacao
+// (userFactory), fixando role viewer e escopo total.
 //
 // Nasce `viewer` de proposito: o auto-registro e publico, e um caminho publico
 // que cria quem escreve e uma porta aberta. A promocao e feita por um admin
-// (F3.1) ou pelo CLI.
+// (POST/PATCH /api/users) ou pelo CLI.
+//
+// CreatedBy fica nil: quem se cadastra sozinho nao tem criador.
 func (s *AuthService) Register(ctx context.Context, in RegisterInput) (*entity.User, error) {
-	name := strings.TrimSpace(in.Name)
-	email := NormalizeEmail(in.Email)
-
-	var details []derr.Detail
-	details = appendIf(details, validateName(name))
-	details = appendIf(details, validateEmail(email))
-	details = appendIf(details, validatePassword(in.Password, "password"))
-	if len(details) > 0 {
-		return nil, derr.Validation("dados de registro invalidos", details...)
-	}
-
-	// Checagem antecipada para devolver 409 com mensagem clara. A constraint do
-	// banco continua sendo a garantia real (duas requisicoes simultaneas passam
-	// as duas por aqui).
-	if _, err := s.users.FindByEmail(ctx, email); err == nil {
-		return nil, derr.Conflict("e-mail ja cadastrado",
-			derr.Detail{Field: "email", Code: "duplicated"})
-	} else if !errors.Is(err, derr.ErrNotFound) {
-		return nil, err
-	}
-
-	hash, err := s.hasher.Hash(in.Password)
-	if err != nil {
-		return nil, derr.Internal("gerar hash de senha", err)
-	}
-
-	now := s.now()
-	user := &entity.User{
-		ID:             uuid.New(),
-		Name:           name,
-		Email:          email,
-		PasswordHash:   hash,
+	return s.factory.create(ctx, CreateUserInput{
+		Name:           in.Name,
+		Email:          in.Email,
+		Password:       in.Password,
 		Role:           authz.RoleViewer,
 		ScopeAllStores: true,
-		Status:         entity.UserStatusActive,
-		CreatedAt:      now,
-		UpdatedAt:      now,
-	}
-	if err := s.users.Create(ctx, user); err != nil {
-		return nil, err
-	}
-	return user, nil
+	})
 }
 
 // Login confere as credenciais e devolve o usuario.

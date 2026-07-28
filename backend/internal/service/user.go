@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/rs/zerolog"
 
+	"planograma/backend/internal/crypto"
 	"planograma/backend/internal/domain/authz"
 	"planograma/backend/internal/domain/derr"
 	"planograma/backend/internal/domain/entity"
@@ -17,15 +18,80 @@ import (
 type UserService struct {
 	users      repository.UserRepository
 	userStores repository.UserStoreRepository
-	log        zerolog.Logger
+	// factory e o mesmo caminho de criacao que o AuthService.Register usa.
+	factory *userFactory
+	log     zerolog.Logger
 }
 
 func NewUserService(
 	users repository.UserRepository,
 	userStores repository.UserStoreRepository,
+	hasher *crypto.Hasher,
 	log zerolog.Logger,
 ) *UserService {
-	return &UserService{users: users, userStores: userStores, log: log}
+	return &UserService{
+		users:      users,
+		userStores: userStores,
+		factory:    newUserFactory(users, hasher, nil),
+		log:        log,
+	}
+}
+
+// CreateInput e a entrada de POST /api/users.
+type CreateInput struct {
+	Name     string
+	Email    string
+	Password string
+	// Role vem como string do JSON e e validada no caminho de criacao — role
+	// desconhecida da 400, nunca default silencioso.
+	Role string
+
+	ScopeAllStores bool
+	StoreIDs       *[]uuid.UUID
+}
+
+// Create cria um usuario com a role definida pelo admin.
+//
+// Um admin pode criar outro admin. A trava de nao rebaixar a si mesmo
+// (UpdateAdmin) continua valendo e e suficiente para nunca ficar sem admin.
+func (s *UserService) Create(
+	ctx context.Context, actor authz.Actor, in CreateInput,
+) (*entity.User, []uuid.UUID, error) {
+	// Valida store_ids **antes** de criar: senao um store_ids ruim deixaria um
+	// usuario criado no banco e a requisicao respondendo erro.
+	if err := s.validateStoreIDs(ctx, in.ScopeAllStores, in.StoreIDs); err != nil {
+		return nil, nil, err
+	}
+
+	user, err := s.factory.create(ctx, CreateUserInput{
+		Name:           in.Name,
+		Email:          in.Email,
+		Password:       in.Password,
+		Role:           authz.Role(in.Role),
+		ScopeAllStores: in.ScopeAllStores,
+		CreatedBy:      &actor.UserID,
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+
+	if err := s.applyStoreIDs(ctx, user.ID, in.ScopeAllStores, in.StoreIDs); err != nil {
+		return nil, nil, err
+	}
+	storeIDs, err := s.userStores.StoreIDsFor(ctx, user.ID)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	s.log.Info().
+		Str("actor_id", actor.UserID.String()).
+		Str("created_id", user.ID.String()).
+		Str("role", string(user.Role)).
+		Bool("scope_all_stores", user.ScopeAllStores).
+		Int("store_count", len(storeIDs)).
+		Msg("usuario criado por admin")
+
+	return user, storeIDs, nil
 }
 
 // AdminUpdateInput sao as alteracoes pedidas. Ponteiro nil = campo ausente no

@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"planograma/backend/internal/crypto"
 	"planograma/backend/internal/domain/authz"
 	"planograma/backend/internal/domain/derr"
 	"planograma/backend/internal/domain/entity"
@@ -20,6 +21,7 @@ import (
 
 type userFixture struct {
 	svc        *service.UserService
+	hasher     *crypto.Hasher
 	users      *testsupport.UserRepo
 	userStores *testsupport.UserStoreRepo
 }
@@ -27,12 +29,16 @@ type userFixture struct {
 func newUserFixture(t *testing.T) userFixture {
 	t.Helper()
 
+	hasher, err := crypto.NewHasher("pepper-de-teste-com-mais-de-32-bytes")
+	require.NoError(t, err)
+
 	users := testsupport.NewUserRepo()
 	userStores := testsupport.NewUserStoreRepo()
 	return userFixture{
-		svc:        service.NewUserService(users, userStores, zerolog.New(io.Discard)),
+		svc:        service.NewUserService(users, userStores, hasher, zerolog.New(io.Discard)),
 		users:      users,
 		userStores: userStores,
+		hasher:     hasher,
 	}
 }
 
@@ -364,4 +370,178 @@ func TestSetRole_UsuarioInexistente(t *testing.T) {
 	_, err := f.svc.SetRole(t.Context(), "ninguem@example.com", authz.RoleAdmin)
 	require.Error(t, err)
 	assert.True(t, errors.Is(err, derr.ErrNotFound))
+}
+
+// --- F3.1: criacao por admin ---
+
+func TestCreate(t *testing.T) {
+	f := newUserFixture(t)
+	adminID, admin := f.putUser(authz.RoleAdmin, "admin@example.com")
+
+	created, storeIDs, err := f.svc.Create(t.Context(), admin, service.CreateInput{
+		Name: "  Bia Editora  ", Email: "  BIA@Example.COM ",
+		Password: validPassword, Role: "editor", ScopeAllStores: true,
+	})
+	require.NoError(t, err)
+
+	assert.Equal(t, "Bia Editora", created.Name, "mesmo trim do Register")
+	assert.Equal(t, "bia@example.com", created.Email, "mesma normalizacao do Register")
+	assert.Equal(t, authz.RoleEditor, created.Role)
+	assert.True(t, created.ScopeAllStores)
+	assert.Equal(t, entity.UserStatusActive, created.Status)
+	assert.Contains(t, created.PasswordHash, "$argon2id$", "mesmo hashing do Register")
+	assert.Empty(t, storeIDs)
+
+	require.NotNil(t, created.CreatedBy)
+	assert.Equal(t, adminID, *created.CreatedBy)
+}
+
+// O auto-registro nao tem criador; a criacao por admin tem. E o mesmo caminho de
+// codigo, com CreatedBy diferente.
+func TestCreate_RegisterNaoTemCriador(t *testing.T) {
+	f := newUserFixture(t)
+	_, admin := f.putUser(authz.RoleAdmin, "admin@example.com")
+
+	porAdmin, _, err := f.svc.Create(t.Context(), admin, service.CreateInput{
+		Name: "Bia", Email: "bia@example.com",
+		Password: validPassword, Role: "editor", ScopeAllStores: true,
+	})
+	require.NoError(t, err)
+	assert.NotNil(t, porAdmin.CreatedBy)
+
+	auth := service.NewAuthService(f.users, testsupport.NewSessionRepo(f.users), f.hasher,
+		zerolog.New(io.Discard), service.AuthOptions{
+			SessionTTL: 168 * time.Hour, SessionAbsoluteTTL: 720 * time.Hour,
+		})
+	porRegistro, err := auth.Register(t.Context(), service.RegisterInput{
+		Name: "Caio", Email: "caio@example.com", Password: validPassword,
+	})
+	require.NoError(t, err)
+	assert.Nil(t, porRegistro.CreatedBy)
+	assert.Equal(t, authz.RoleViewer, porRegistro.Role, "auto-registro nasce viewer")
+}
+
+// Um admin pode criar outro admin. A trava do UpdateAdmin (nao rebaixar a si
+// mesmo) e o que garante que nunca falta admin.
+func TestCreate_AdminCriaAdmin(t *testing.T) {
+	f := newUserFixture(t)
+	_, admin := f.putUser(authz.RoleAdmin, "admin@example.com")
+
+	created, _, err := f.svc.Create(t.Context(), admin, service.CreateInput{
+		Name: "Outro Admin", Email: "admin2@example.com",
+		Password: validPassword, Role: "admin", ScopeAllStores: true,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, authz.RoleAdmin, created.Role)
+}
+
+func TestCreate_RoleInvalida(t *testing.T) {
+	f := newUserFixture(t)
+	_, admin := f.putUser(authz.RoleAdmin, "admin@example.com")
+
+	for _, role := range []string{"superadmin", "Admin", "", "root"} {
+		t.Run("role="+role, func(t *testing.T) {
+			_, _, err := f.svc.Create(t.Context(), admin, service.CreateInput{
+				Name: "Bia", Email: "bia@example.com",
+				Password: validPassword, Role: role, ScopeAllStores: true,
+			})
+			require.Error(t, err)
+			assert.True(t, errors.Is(err, derr.ErrValidation),
+				"role fora da lista e 400, nunca default silencioso")
+
+			var de *derr.Error
+			require.True(t, errors.As(err, &de))
+			assert.Equal(t, "role", de.Details[0].Field)
+		})
+	}
+}
+
+func TestCreate_EmailDuplicado409(t *testing.T) {
+	f := newUserFixture(t)
+	_, admin := f.putUser(authz.RoleAdmin, "admin@example.com")
+	f.putUser(authz.RoleViewer, "bia@example.com")
+
+	_, _, err := f.svc.Create(t.Context(), admin, service.CreateInput{
+		Name: "Outra Bia", Email: "BIA@EXAMPLE.COM",
+		Password: validPassword, Role: "editor", ScopeAllStores: true,
+	})
+	require.Error(t, err)
+	assert.True(t, errors.Is(err, derr.ErrConflict), "duplicado ignorando caixa")
+}
+
+func TestCreate_ValidacoesDeFormato(t *testing.T) {
+	tests := []struct {
+		name      string
+		in        service.CreateInput
+		wantField string
+	}{
+		{"nome curto", service.CreateInput{Name: "A", Email: "b@c.com", Password: validPassword, Role: "editor"}, "name"},
+		{"email invalido", service.CreateInput{Name: "Bia", Email: "nao-e-email", Password: validPassword, Role: "editor"}, "email"},
+		{"senha de 8", service.CreateInput{Name: "Bia", Email: "b@c.com", Password: "12345678", Role: "editor"}, "password"},
+		{"senha vazia", service.CreateInput{Name: "Bia", Email: "b@c.com", Password: "", Role: "editor"}, "password"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newUserFixture(t)
+			_, admin := f.putUser(authz.RoleAdmin, "admin@example.com")
+
+			_, _, err := f.svc.Create(t.Context(), admin, tt.in)
+			require.Error(t, err)
+			assert.True(t, errors.Is(err, derr.ErrValidation))
+
+			var de *derr.Error
+			require.True(t, errors.As(err, &de))
+			require.NotEmpty(t, de.Details)
+			assert.Equal(t, tt.wantField, de.Details[0].Field)
+		})
+	}
+}
+
+func TestCreate_ComEscopoPorLoja(t *testing.T) {
+	f := newUserFixture(t)
+	_, admin := f.putUser(authz.RoleAdmin, "admin@example.com")
+	loja := f.userStores.AddStore()
+
+	created, storeIDs, err := f.svc.Create(t.Context(), admin, service.CreateInput{
+		Name: "Bia", Email: "bia@example.com", Password: validPassword,
+		Role: "editor", ScopeAllStores: false, StoreIDs: &[]uuid.UUID{loja},
+	})
+	require.NoError(t, err)
+	assert.False(t, created.ScopeAllStores)
+	assert.Equal(t, []uuid.UUID{loja}, storeIDs)
+}
+
+// store_ids e validado **antes** de criar: senao um id ruim deixaria um usuario
+// no banco com a requisicao respondendo erro.
+func TestCreate_LojaInexistenteNaoDeixaUsuarioOrfao(t *testing.T) {
+	f := newUserFixture(t)
+	_, admin := f.putUser(authz.RoleAdmin, "admin@example.com")
+
+	antes, err := f.svc.List(t.Context())
+	require.NoError(t, err)
+
+	_, _, err = f.svc.Create(t.Context(), admin, service.CreateInput{
+		Name: "Bia", Email: "bia@example.com", Password: validPassword,
+		Role: "editor", ScopeAllStores: false, StoreIDs: &[]uuid.UUID{uuid.New()},
+	})
+	require.Error(t, err)
+	assert.True(t, errors.Is(err, derr.ErrUnprocessable))
+
+	depois, err := f.svc.List(t.Context())
+	require.NoError(t, err)
+	assert.Len(t, depois, len(antes), "nenhum usuario pode ter sido criado")
+}
+
+func TestCreate_StoreIDsComEscopoTotal422(t *testing.T) {
+	f := newUserFixture(t)
+	_, admin := f.putUser(authz.RoleAdmin, "admin@example.com")
+	loja := f.userStores.AddStore()
+
+	_, _, err := f.svc.Create(t.Context(), admin, service.CreateInput{
+		Name: "Bia", Email: "bia@example.com", Password: validPassword,
+		Role: "editor", ScopeAllStores: true, StoreIDs: &[]uuid.UUID{loja},
+	})
+	require.Error(t, err)
+	assert.True(t, errors.Is(err, derr.ErrUnprocessable))
 }

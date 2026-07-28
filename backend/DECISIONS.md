@@ -150,3 +150,32 @@ Uma linha por decisão, com o motivo. Só entra aqui o que o planejamento não e
 - **O teste do ator usa um handler-sonda** (`/api/_probe/actor`, só no roteador de teste) em vez de
   montar um `authz.Actor` à mão. Assim o que é verificado é o ator que o middleware de sessão
   realmente monta, atravessando a pilha inteira.
+
+## F3.1
+
+- **O caminho único de criação virou um `userFactory` no pacote `service`**, não um método do
+  `UserService` como o §F3.1 sugere. O plano manda extrair `userService.create(...)` e o `Register`
+  chamá-lo, o que faria o `AuthService` depender do `UserService`. Um struct interno que os dois
+  seguram entrega o mesmo resultado — um caminho só de criação, com hashing e normalização em um
+  lugar — sem inverter a direção da dependência nem criar acoplamento entre services.
+- **`ALLOW_OPEN_REGISTRATION=false` omite a rota**, em vez de registrá-la e responder 404 no handler.
+  O plano pede 404 "não 403, porque 403 confirma que a rota existe" — a intenção é a rota parecer
+  inexistente. Um 404 vindo do handler seria distinguível de um 404 de caminho desconhecido (corpo
+  diferente), então a omissão é o que de fato cumpre a intenção. Verificado: as duas respostas são
+  idênticas fora do `request_id`.
+- **Handler `NotFound`/`MethodNotAllowed` em JSON.** Consequência necessária da decisão acima: o
+  padrão do chi é texto puro, o que tornaria a rota omitida distinguível. De quebra, a API passa a
+  responder JSON de forma consistente em qualquer caminho errado.
+- **`role` é obrigatória no `POST`, sem default.** Ausente, vazia ou fora da lista → 400. Cair em
+  `viewer` esconderia um typo do cliente; cair em `admin` seria escalonamento de privilégio.
+- **`store_ids` é validado antes de criar o usuário.** Se fosse depois, um id inexistente deixaria
+  um usuário criado no banco com a requisição respondendo 422 — o cliente veria falha e o usuário
+  existiria.
+- **O rate limit do `POST /api/users` é por usuário, aplicado no handler.** A chave só existe depois
+  de haver ator, então não cabe na tabela de rotas (que decide antes da sessão). Por usuário, e não
+  por IP, para um admin legítimo atrás de NAT não gastar o orçamento de outro.
+- **`created_by` é nullable e fica `NULL` no auto-registro.** Quem se cadastra sozinho não tem
+  criador, e o usuário do seed (F7) também não.
+- **`POST /api/users` devolve o mesmo DTO do `PATCH`** (`dto.AdminUser`, com `status` e `store_ids`),
+  um superset do que o §F3.1 lista. Duas formas diferentes para o mesmo recurso na mesma rota é
+  confusão sem ganho.

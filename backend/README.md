@@ -7,29 +7,24 @@ Módulo Go: **`planograma/backend`**. O remote do repositório é
 `github.com/BrenervaCodes/Projeto_Planograma`, mas o path canônico foi trocado pelo fallback
 do §3 do `PLANEJAMENTO.md` — ver `DECISIONS.md`.
 
-## Estado atual: F3 concluída
+## Estado atual: F3.1 concluída
 
 | Fase | O que entrou |
 |---|---|
 | **F1** | Compose com Postgres, config, logger, conexão de banco, erros de domínio, tradução erro→HTTP, middlewares de request_id/log/recovery, `/api/health`, `/api/ready`, `/api/version`, migration `0001_users_sessions`, Makefile, `.env.example`, `.golangci.yml` |
 | **F2** | Argon2id com pepper e rehash transparente, token de sessão opaco, registro/login/logout/`me`/troca de senha, middleware de sessão com deslizamento, rate limit in-memory por IP e por credencial, CORS, security headers, body limit, redação de segredo no log |
 | **F3** | Matriz de permissões em código, `RequirePerm`, helper único de escopo por loja, migrations `0002`–`0004`, `GET`/`PATCH /api/users`, carga de `StoreIDs` na sessão, `cmd/cli` com `create-admin`/`promote`/`reset-password`, tabela de rotas com teste que exige `RequirePerm` em toda rota mutante |
+| **F3.1** | Migration `0005_users_created_by`, `POST /api/users`, caminho **único** de criação de usuário compartilhado com o auto-registro, rate limit por usuário na rota que roda Argon2, `ALLOW_OPEN_REGISTRATION` funcionando, 404 em JSON para caminho inexistente |
 
-**Pendente (fases seguintes, na ordem):** F3.1 criação de usuário pelo admin ·
-F4 CRUD de stores/equipment/products · F5 upload · F6 planograms · F7 `DEV_AUTO_LOGIN` ·
-F8 telas de login/registro · F9 testes de integração e CI.
+**Pendente (fases seguintes, na ordem):** F4 CRUD de stores/equipment/products · F5 upload ·
+F6 planograms · F7 `DEV_AUTO_LOGIN` · F8 telas de login/registro · F9 testes de integração e CI.
 
 As migrations `0002_files` e `0003_domain` já estão aplicadas, mas **nenhum endpoint** de
 `stores`/`equipment`/`products`/`planograms` existe ainda — as tabelas subiram porque a
 `0004_user_stores` da F3 tem `REFERENCES stores(id)` e o `goose` aplica em ordem. Ver
 `DECISIONS.md`.
 
-Dois itens ficaram deliberadamente para a fase em que o plano os coloca, e por isso **ainda não
-funcionam** apesar de a configuração existir:
-
-- `ALLOW_OPEN_REGISTRATION=false` ainda **não** faz `POST /api/auth/register` responder 404 — isso
-  é item da F3.1.
-- `DEV_AUTO_LOGIN` não tem efeito: o bypass e as quatro travas dele são a F7.
+`DEV_AUTO_LOGIN` continua sem efeito: o bypass e as quatro travas dele são a F7.
 
 O frontend continua **100% em `localStorage`** (`src/api/base44Client.js`). A migração das telas
 de domínio para a API não está no escopo deste planejamento.
@@ -105,13 +100,20 @@ curl -i -b j -X POST localhost:8080/api/auth/logout   # 204
 | Rota | Permissão | Resposta |
 |---|---|---|
 | `GET /api/users` | `user:manage` | `200` com **array puro** de usuários |
+| `POST /api/users` | `user:manage` + `RATE_LIMIT_AUTH` por usuário | `201` com o usuário criado |
 | `PATCH /api/users/{id}` | `user:manage` | `200` com o usuário atualizado |
 
-`PATCH` aceita `{ role, scope_all_stores, status, store_ids }`, todos opcionais — chave ausente
-não mexe no campo. `POST /api/users` chega na F3.1.
+`POST` exige `name`, `email`, `password` e `role` — **não há default de role**: ausente ou fora de
+`admin|editor|viewer` responde 400. `PATCH` aceita `{ role, scope_all_stores, status, store_ids }`,
+todos opcionais — chave ausente não mexe no campo.
 
 ```bash
 curl -b j localhost:8080/api/users
+
+curl -b j -X POST localhost:8080/api/users \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Bia","email":"bia@example.com","password":"senha_com_12_ou_mais",
+       "role":"editor","scope_all_stores":true}'
 
 curl -b j -X PATCH localhost:8080/api/users/<id> \
   -H 'Content-Type: application/json' -d '{"role":"editor"}'
@@ -121,6 +123,34 @@ curl -b j -X PATCH localhost:8080/api/users/<id> \
   -H 'Content-Type: application/json' \
   -d '{"scope_all_stores":false,"store_ids":["<store-uuid>"]}'
 ```
+
+### Os dois caminhos de criação de usuário
+
+Existe **um** caminho de criação (`service/create_user.go`), usado pelos dois pontos de entrada:
+
+| | quem cria | `role` | `created_by` |
+|---|---|---|---|
+| `POST /api/auth/register` | o próprio usuário | sempre `viewer` | `NULL` |
+| `POST /api/users` | um admin | escolhida | o id do admin |
+
+Validação, normalização de e-mail (trim + lower), checagem de duplicado e hashing acontecem no
+mesmo lugar. Duplicar a criação é como o hashing e a normalização divergem entre os dois caminhos,
+e o bug aparece meses depois só em um deles.
+
+`store_ids` é validado **antes** de criar: senão um id inexistente deixaria um usuário no banco com
+a requisição respondendo erro.
+
+**`ALLOW_OPEN_REGISTRATION=false`** faz a rota de auto-registro **não ser registrada**, em vez de
+registrá-la e responder 404 no handler. A resposta fica byte a byte igual à de qualquer caminho
+inexistente — um 404 "especial" ainda revelaria que a rota existe, que é justamente o que se quer
+evitar ao pedir 404 em vez de 403. A criação por admin segue funcionando, e o boot emite um `WARN`
+dizendo que a rota está fora.
+
+Caminho inexistente responde **JSON** (`{"error":"not_found",…}`), não o texto puro que o chi
+devolve por padrão.
+
+**Não existe** convite por e-mail (não há SMTP neste plano) nem "trocar senha no primeiro acesso":
+quem cria escolhe a senha e comunica por fora. Para senha esquecida, o CLI tem `reset-password`.
 
 ### RBAC
 

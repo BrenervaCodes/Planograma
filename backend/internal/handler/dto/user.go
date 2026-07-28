@@ -25,6 +25,19 @@ type AdminUser struct {
 	UpdatedDate    string   `json:"updated_date"`
 }
 
+// CreateUserRequest e o corpo de POST /api/users.
+//
+// Role e obrigatoria e vem como string: role desconhecida responde 400, nunca cai
+// em default silencioso.
+type CreateUserRequest struct {
+	Name           string    `json:"name"`
+	Email          string    `json:"email"`
+	Password       string    `json:"password"`
+	Role           string    `json:"role"`
+	ScopeAllStores bool      `json:"scope_all_stores"`
+	StoreIDs       *[]string `json:"store_ids"`
+}
+
 // PatchUserRequest e o corpo de PATCH /api/users/{id}.
 //
 // Ponteiro nil = chave ausente no JSON, ou seja, nao mexe no campo. E o que da

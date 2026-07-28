@@ -117,7 +117,7 @@ func newApp(ctx context.Context) (*app, func(), error) {
 			SessionTTL:         cfg.SessionTTL,
 			SessionAbsoluteTTL: cfg.SessionAbsoluteTTL,
 		}),
-		users: service.NewUserService(users, userStores, log),
+		users: service.NewUserService(users, userStores, hasher, log),
 		db:    db,
 		log:   log,
 	}, cleanup, nil
