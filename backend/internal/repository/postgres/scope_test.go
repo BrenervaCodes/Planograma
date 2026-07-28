@@ -21,7 +21,9 @@ func dryRunDB(t *testing.T) *gorm.DB {
 
 	db, err := gorm.Open(
 		gormpg.New(gormpg.Config{DSN: "postgres://x:x@127.0.0.1:1/x?sslmode=disable"}),
-		&gorm.Config{DryRun: true, DisableAutomaticPing: true},
+		// SkipDefaultTransaction: sem isso o GORM abre transacao para escrita, e
+		// abrir transacao exige conexao de verdade — o mesmo valor que db.go usa.
+		&gorm.Config{DryRun: true, DisableAutomaticPing: true, SkipDefaultTransaction: true},
 	)
 	require.NoError(t, err)
 	return db

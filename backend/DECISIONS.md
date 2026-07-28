@@ -179,3 +179,73 @@ Uma linha por decisão, com o motivo. Só entra aqui o que o planejamento não e
 - **`POST /api/users` devolve o mesmo DTO do `PATCH`** (`dto.AdminUser`, com `status` e `store_ids`),
   um superset do que o §F3.1 lista. Duas formas diferentes para o mesmo recurso na mesma rota é
   confusão sem ganho.
+
+## F4
+
+- **Não usei `validator/v10`, apesar de o §F4 pedir.** Os dois bullets do §F4 estão em tensão: um
+  manda decodificar o `PATCH` em `map[string]json.RawMessage` (para distinguir `null` de ausente), o
+  outro manda validar formato com `validator/v10` (que valida struct por tag). Tags de struct não
+  distinguem "chave ausente" de "`null` explícito" — usar `validator` exigiria structs e destruiria
+  a semântica de PATCH que o próprio plano especifica. A validação de formato é feita por
+  `platform.BuildChanges`, dirigida pelo `Spec`, e entrega o **mesmo contrato exigido**: 400 com um
+  `details` por campo. A dependência não foi adicionada, para não carregar biblioteca sem uso.
+- **Um `Spec` por entidade é a fonte única de verdade** (`entity.StoreSpec` etc.): campos graváveis
+  com tipo/nullable/tamanho, whitelist de `order`, colunas de busca, filtros, coluna de escopo e
+  dependências do `DELETE`. Sem isso, "quais campos existem" ficaria espalhado entre handler,
+  service e repository, e a primeira divergência seria um campo aceito no `POST` que o `PATCH`
+  rejeita.
+- **Um `ResourceRepository[T]` genérico, em vez de três repositories.** As três entidades têm o mesmo
+  formato de listagem, escrita e remoção, variando só o `Spec`. Três repositories quase iguais seriam
+  três lugares para esquecer o `deleted_at IS NULL` ou o escopo por loja. Os arquivos por entidade
+  que o §4 prevê existem — declaram o `Spec` e a invariante.
+- **As tags `json` moram na entidade, junto das tags `gorm`.** Evita um terceiro lugar (DTO) onde a
+  lista de 30 campos de `products` poderia divergir, e deixa o mapeamento
+  `created_at` → `created_date` visível ao lado da coluna. O custo é a entidade conhecer o nome do
+  campo no contrato — aceitável, porque o §2 trata o formato do wire como contrato de primeira
+  classe.
+- **Campo opcional é ponteiro com `omitempty`, então sai omitido e não como `null`.** As telas fazem
+  `{...emptyStore, ...store}`; um `null` sobrescreveria a string vazia do form e viraria
+  `<input value={null}>`, que o React trata como input não controlado.
+- **String vazia em campo nullable é gravada como NULL.** Compatibilidade, não conveniência: a
+  conversão numérica do front é guardada (`if (data[key]) data[key] = Number(...)`), então
+  `sales_area: ""` chega literalmente assim. Recusar com 400 quebraria todo save com opcional em
+  branco.
+- **`decimal.MarshalJSONWithoutQuotes = true`,** num `init()` do pacote `entity`. O default do
+  shopspring emite string (`"8.99"`); as telas mandam e leem número. É global de propósito: uma única
+  forma de serializar dinheiro e dimensão em todo o processo.
+- **`DecimalArray` precisou de `GormDataType()`.** Só `Value`/`Scan` não bastou: o GORM olha
+  `[]decimal.Decimal`, vê slice de struct e tenta tratar como relação has-many, porque a inferência
+  dele chama `Value()` no valor zero (nil) e não aprende nada. Declarar `numeric[]` resolve. Nenhuma
+  tabela é criada por isso — migrations continuam sendo SQL versionado com goose.
+- **`shelf_heights` aceita CSV e array, e devolve array.** Mesma política que o plano define para
+  `layout_data` na F6. As telas mandam CSV; a coluna é `NUMERIC[]` por mudança deliberada do §6.3.
+- **`limit` tem teto de 1000 e default de 200.** O plano não dá números; 200 cobre as telas (que
+  pedem 100 e 200) e o teto evita `limit=99999999` como vetor de indisponibilidade.
+- **`q` escapa `%`, `_` e `\`.** Sem isso, buscar `100%` viraria "qualquer coisa começando com 100".
+- **`DELETE` usa `FOR UPDATE` na linha, dentro de transação.** Sem o lock, uma dependência criada
+  entre a contagem e o `UPDATE` passaria pela checagem — é uma janela pequena, mas é a janela que
+  produz planograma apontando para loja apagada.
+- **`products` não declara dependentes.** Planograma referencia produto **dentro** do `layout_data`
+  (JSONB), sem FK; e como o delete é soft, a linha continua existindo e a referência continua
+  resolvendo. Varrer o JSONB de todos os planogramas a cada `DELETE` seria caro e não ganharia
+  integridade.
+- **`stores` conta `user_stores` como dependente,** além de `planograms`. Apagar uma loja que é o
+  escopo de alguém deixaria aquele usuário sem acesso a nada, silenciosamente.
+- **`GET` também exige permissão** (`{entity}:read`), não só as mutantes como o §F3 pede. Sem isso
+  uma role desconhecida leria tudo, e o default tem que ser negar.
+- **Invariantes são de sanidade de dado, não regra física.** `min ≤ max`, dimensão positiva, nada
+  negativo, `shelf_heights` com uma altura por prateleira. Transbordo, peso e facing continuam fora
+  de escopo (§10) — são decisões de domínio abertas.
+- **O `PATCH` carrega o estado atual antes de validar a invariante,** para um patch que muda só
+  `min_facing` ser comparado com o `max_facing` **gravado**. Isso também transforma "inexistente ou
+  fora do escopo" em 404 antes de qualquer escrita.
+- **`created_date` sai com o offset local do banco** (`-03:00`), enquanto `/api/users` força UTC.
+  Inconsistência cosmética: `new Date()` no front lida com as duas formas. Normalizar exigiria um
+  tipo de tempo próprio; fica anotado.
+- **`equipment.status`: a divergência da §6.3 (`DEFAULT 'Ativo'`) com o front (`"Disponivel"`) é
+  inofensiva** — a coluna não tem `CHECK`, e as telas mandam o valor explícito. Não adicionei
+  constraint.
+- **Os testes do repository verificam o SQL gerado** (GORM em `DryRun`), não a execução. Isso prova
+  que filtro, escopo e busca acontecem no banco, mas **não** pega erro de scan: o `DELETE` estava
+  quebrado com `Take(&uuid.UUID)` (uuid.UUID é `[16]byte`) e só a validação por `curl` pegou. A
+  cobertura de execução é dos testes de integração da F9.

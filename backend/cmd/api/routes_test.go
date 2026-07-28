@@ -7,6 +7,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"planograma/backend/internal/domain/authz"
+	"planograma/backend/internal/domain/entity"
 	"planograma/backend/internal/handler"
 )
 
@@ -22,10 +24,14 @@ func tabela(t *testing.T) []route {
 
 func tabelaCom(t *testing.T, allowOpenRegistration bool) []route {
 	t.Helper()
-	return routeTable(
-		&handler.HealthHandler{}, &handler.AuthHandler{}, &handler.UserHandler{},
-		allowOpenRegistration,
-	)
+	return routeTable(handlers{
+		health:    &handler.HealthHandler{},
+		auth:      &handler.AuthHandler{},
+		users:     &handler.UserHandler{},
+		stores:    &handler.ResourceHandler[entity.Store]{},
+		equipment: &handler.ResourceHandler[entity.Equipment]{},
+		products:  &handler.ResourceHandler[entity.Product]{},
+	}, allowOpenRegistration)
 }
 
 func chave(rt route) string { return rt.method + " " + rt.pattern }
@@ -200,5 +206,67 @@ func TestRegistroFechadoMantemAsInvariantes(t *testing.T) {
 			continue
 		}
 		assert.NotEmpty(t, rt.perm, "rota mutante %s sem permissao", k)
+	}
+}
+
+// --- F4: as tres entidades de dominio ---
+
+// Cada entidade tem exatamente as cinco rotas do contrato, com a permissao de
+// leitura nos GET e a de escrita nas mutantes.
+func TestCrudDeDominioTemAsCincoRotasComPermissao(t *testing.T) {
+	esperado := map[string]struct{ read, write authz.Perm }{
+		"/api/stores":    {authz.StoreRead, authz.StoreWrite},
+		"/api/equipment": {authz.EquipRead, authz.EquipWrite},
+		"/api/products":  {authz.ProductRead, authz.ProductWrite},
+	}
+
+	porChave := make(map[string]route)
+	for _, rt := range tabela(t) {
+		porChave[chave(rt)] = rt
+	}
+
+	for path, perms := range esperado {
+		t.Run(path, func(t *testing.T) {
+			casos := []struct {
+				chave string
+				perm  authz.Perm
+			}{
+				{"GET " + path, perms.read},
+				{"GET " + path + "/{id}", perms.read},
+				{"POST " + path, perms.write},
+				{"PATCH " + path + "/{id}", perms.write},
+				{"DELETE " + path + "/{id}", perms.write},
+			}
+
+			for _, c := range casos {
+				rt, existe := porChave[c.chave]
+				require.True(t, existe, "rota %s nao registrada", c.chave)
+				assert.Equal(t, c.perm, rt.perm, "rota %s", c.chave)
+				assert.Equal(t, authSession, rt.auth, "rota %s tem que exigir sessao", c.chave)
+			}
+		})
+	}
+}
+
+// Leitura tambem declara permissao. Nao e exigencia do plano, que fala de rota
+// mutante — mas sem isso uma role desconhecida leria tudo, e o default tem que ser
+// negar.
+func TestRotasDeLeituraDeDominioDeclaramPermissao(t *testing.T) {
+	prefixos := []string{"/api/stores", "/api/equipment", "/api/products"}
+
+	for _, rt := range tabela(t) {
+		if rt.method != http.MethodGet {
+			continue
+		}
+		daDominio := false
+		for _, p := range prefixos {
+			if rt.pattern == p || rt.pattern == p+"/{id}" {
+				daDominio = true
+			}
+		}
+		if !daDominio {
+			continue
+		}
+		assert.NotEmpty(t, rt.perm, "GET de dominio %s sem permissao", chave(rt))
 	}
 }

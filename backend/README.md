@@ -7,7 +7,7 @@ Módulo Go: **`planograma/backend`**. O remote do repositório é
 `github.com/BrenervaCodes/Projeto_Planograma`, mas o path canônico foi trocado pelo fallback
 do §3 do `PLANEJAMENTO.md` — ver `DECISIONS.md`.
 
-## Estado atual: F3.1 concluída
+## Estado atual: F4 concluída
 
 | Fase | O que entrou |
 |---|---|
@@ -15,16 +15,14 @@ do §3 do `PLANEJAMENTO.md` — ver `DECISIONS.md`.
 | **F2** | Argon2id com pepper e rehash transparente, token de sessão opaco, registro/login/logout/`me`/troca de senha, middleware de sessão com deslizamento, rate limit in-memory por IP e por credencial, CORS, security headers, body limit, redação de segredo no log |
 | **F3** | Matriz de permissões em código, `RequirePerm`, helper único de escopo por loja, migrations `0002`–`0004`, `GET`/`PATCH /api/users`, carga de `StoreIDs` na sessão, `cmd/cli` com `create-admin`/`promote`/`reset-password`, tabela de rotas com teste que exige `RequirePerm` em toda rota mutante |
 | **F3.1** | Migration `0005_users_created_by`, `POST /api/users`, caminho **único** de criação de usuário compartilhado com o auto-registro, rate limit por usuário na rota que roda Argon2, `ALLOW_OPEN_REGISTRATION` funcionando, 404 em JSON para caminho inexistente |
+| **F4** | CRUD de `stores`, `equipment` e `products` — listagem com `order`/`limit`/`q`/filtros **no banco**, `PATCH` com `null` explícito apagando o campo, `version`/`updated_by` em toda escrita, `DELETE` com contagem de dependência → 409 ou soft delete, escopo por loja aplicado em `stores` |
 
-**Pendente (fases seguintes, na ordem):** F4 CRUD de stores/equipment/products · F5 upload ·
-F6 planograms · F7 `DEV_AUTO_LOGIN` · F8 telas de login/registro · F9 testes de integração e CI.
+**Pendente (fases seguintes, na ordem):** F5 upload · F6 planograms · F7 `DEV_AUTO_LOGIN` ·
+F8 telas de login/registro · F9 testes de integração e CI.
 
-As migrations `0002_files` e `0003_domain` já estão aplicadas, mas **nenhum endpoint** de
-`stores`/`equipment`/`products`/`planograms` existe ainda — as tabelas subiram porque a
-`0004_user_stores` da F3 tem `REFERENCES stores(id)` e o `goose` aplica em ordem. Ver
-`DECISIONS.md`.
-
-`DEV_AUTO_LOGIN` continua sem efeito: o bypass e as quatro travas dele são a F7.
+`planograms` tem tabela mas **nenhum endpoint** — é a F6. `DEV_AUTO_LOGIN` continua sem efeito:
+o bypass e as quatro travas dele são a F7. `products.photo_file_id` existe mas não é gravável pela
+API até a F5.
 
 O frontend continua **100% em `localStorage`** (`src/api/base44Client.js`). A migração das telas
 de domínio para a API não está no escopo deste planejamento.
@@ -94,6 +92,113 @@ curl -i -b j -X POST localhost:8080/api/auth/change-password \
 
 curl -i -b j -X POST localhost:8080/api/auth/logout   # 204
 ```
+
+## Endpoints da F4 (domínio)
+
+Contrato idêntico para `stores`, `equipment` e `products`:
+
+```
+GET    /api/{entity}?order=-created_date&limit=100&status=Ativo&q=texto   → ARRAY PURO
+GET    /api/{entity}/{id}     → objeto | 404
+POST   /api/{entity}          → 201 + objeto
+PATCH  /api/{entity}/{id}     → 200 + objeto
+DELETE /api/{entity}/{id}     → 204 | 409
+```
+
+Permissões: `GET` exige `{entity}:read`, as mutantes exigem `{entity}:write`.
+
+**Formato dos campos:** `snake_case`, exatamente como as telas já usam (`erp_code`, `min_facing`,
+`max_weight_per_shelf`…). Timestamps saem como **`created_date` / `updated_date`**, mapeados de
+`created_at`/`updated_at`. Nada de camelCase.
+
+```bash
+curl -b j 'localhost:8080/api/products?order=-monthly_sales&limit=10'
+curl -b j --get --data-urlencode 'q=cola' localhost:8080/api/products
+curl -b j 'localhost:8080/api/products?status=Ativo&category=Bebidas'
+
+curl -b j -X POST localhost:8080/api/stores -H 'Content-Type: application/json' \
+  -d '{"name":"Loja Sul","erp_code":"002","city":"Curitiba","sales_area":720.5,"num_aisles":9,"status":"Ativa"}'
+
+curl -b j -X PATCH localhost:8080/api/products/<id> \
+  -H 'Content-Type: application/json' -d '{"price": null}'   # apaga o preço
+
+curl -b j -X DELETE localhost:8080/api/stores/<id>           # 204 ou 409 com contagem
+```
+
+### Quatro coisas que valem saber sobre este contrato
+
+**1. Campo opcional vazio sai omitido, não como `null`.** As telas fazem
+`{...emptyStore, ...store}` — um `null` sobrescreveria a string vazia do form e viraria
+`<input value={null}>`. Omitindo a chave, o valor do form sobrevive.
+
+**2. Campo numérico vazio entra como `""` e é gravado como NULL.** Não é conveniência: a conversão
+no front é guardada (`if (data[key]) data[key] = Number(data[key])`), então `sales_area: ""` sai
+literalmente assim. Recusar isso com 400 quebraria todo save com um opcional em branco.
+
+**3. Dinheiro e dimensão são `NUMERIC` no banco e `decimal.Decimal` no Go — nunca `float`.** Vão
+para o JSON como **número** (`8.99`), não string, que é o que as telas leem
+(`Number(product.price).toFixed(2)`).
+
+**4. `equipment.shelf_heights` é `NUMERIC[]`.** Aceita as duas formas na entrada — array
+(`[45,45]`, a canônica) e CSV em string (`"45,45"`, o que as telas mandam hoje) — e **sempre sai
+como array**. A mudança de tipo foi deliberada (§6.3); aceitar CSV evita quebrar as telas atuais.
+Quando o frontend for ligado à API, esse campo é o que precisa de atenção.
+
+### `PATCH` é merge de verdade
+
+Chave ausente **não mexe** no campo; `null` explícito **apaga**. É a diferença entre PATCH e "PUT
+disfarçado", e um `map[string]json.RawMessage` é a única forma de representá-la — com struct de
+ponteiros não se distingue `null` de ausente.
+
+Chave desconhecida ou não gravável (`version`, `created_date`, `id`, um typo) responde **400** com
+`details` apontando o campo. Silêncio aqui seria pior: um `descripton` viraria "não mudou nada" e
+ninguém descobriria.
+
+### `order`, `q` e filtros acontecem no banco
+
+`order` aceita `campo` e `-campo`, com **whitelist por entidade** mapeando para a coluna real.
+Valor fora da whitelist → **400**. Sem a whitelist o parâmetro seria injeção de SQL — não existe
+forma de parametrizar `ORDER BY`. Ordenação com o tipo certo: `order=-monthly_sales` ordena
+numericamente porque a coluna é `NUMERIC`.
+
+`q` faz `ILIKE` nas colunas de texto definidas por entidade, com os curingas do `LIKE` escapados
+(buscar `100%` não vira "qualquer coisa começando com 100"). `status`, `category` e afins são
+filtro exato. `limit` tem default 200 e teto 1000 — sem teto, `limit=99999999` é uma requisição que
+derruba o processo.
+
+### Escrita e remoção
+
+Toda escrita faz `version = version + 1` e `updated_by = actor` **no mesmo UPDATE**: em dois
+comandos, uma falha entre eles deixaria a versão mentindo sobre o conteúdo. `If-Match` não está
+implementado (é decisão futura).
+
+`DELETE` conta as dependências antes de apagar. Se houver, **409** com a contagem:
+
+```json
+{ "error": "conflict", "message": "1 planograma(s) usam esta loja",
+  "details": [{ "field": "planograms", "code": "in_use", "count": 1 }] }
+```
+
+Se não houver, **soft delete** (`deleted_at = now()`). Contagem e remoção rodam na **mesma
+transação, com `FOR UPDATE`** na linha — sem o lock, uma dependência criada entre a contagem e o
+`UPDATE` passaria. O SQLSTATE `23503` do Postgres também é traduzido para 409, como rede de
+segurança. Listagens filtram `deleted_at IS NULL`.
+
+### Escopo por loja
+
+`stores` é o recurso escopado: quem tem `scope_all_stores = false` só vê e só altera as lojas do
+próprio vínculo, e recurso fora do escopo responde **404** (nunca 403 — um 403 confirmaria que
+existe). `equipment` e `products` são **catálogo global**, sem escopo, como o front já trata hoje.
+
+### Validação em duas camadas
+
+O handler valida **formato** → **400**: tipo, tamanho máximo, campo desconhecido, obrigatório
+ausente. O service valida **invariante de negócio** → **422**: `min_facing ≤ max_facing`,
+dimensão positiva, `shelf_heights` com uma altura por prateleira, nada negativo.
+
+As invariantes são de sanidade de dado. Regra física de planograma (transbordo, peso por
+prateleira, facing mínimo, empilhamento) continua **fora de escopo** — são decisões de domínio
+ainda abertas.
 
 ## Endpoints da F3 (gestão de usuários)
 

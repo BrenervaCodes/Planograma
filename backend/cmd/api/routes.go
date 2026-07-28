@@ -43,6 +43,42 @@ type route struct {
 	handler http.HandlerFunc
 }
 
+// crudHandler e o que um recurso CRUD precisa expor. O ResourceHandler generico
+// satisfaz isto para qualquer entidade.
+type crudHandler interface {
+	List(http.ResponseWriter, *http.Request)
+	Get(http.ResponseWriter, *http.Request)
+	Create(http.ResponseWriter, *http.Request)
+	Patch(http.ResponseWriter, *http.Request)
+	Delete(http.ResponseWriter, *http.Request)
+}
+
+// handlers agrupa tudo que a tabela de rotas precisa.
+type handlers struct {
+	health    *handler.HealthHandler
+	auth      *handler.AuthHandler
+	users     *handler.UserHandler
+	stores    crudHandler
+	equipment crudHandler
+	products  crudHandler
+}
+
+// crudRoutes gera as cinco rotas de um recurso, com a permissao de leitura nos GET
+// e a de escrita nas mutantes.
+//
+// Gerado em vez de escrito cinco vezes por entidade: quinze rotas a mao sao quinze
+// chances de esquecer uma permissao, e e exatamente o que o teste da tabela existe
+// para pegar.
+func crudRoutes(path string, read, write authz.Perm, h crudHandler) []route {
+	return []route{
+		{method: http.MethodGet, pattern: path, auth: authSession, perm: read, handler: h.List},
+		{method: http.MethodGet, pattern: path + "/{id}", auth: authSession, perm: read, handler: h.Get},
+		{method: http.MethodPost, pattern: path, auth: authSession, perm: write, handler: h.Create},
+		{method: http.MethodPatch, pattern: path + "/{id}", auth: authSession, perm: write, handler: h.Patch},
+		{method: http.MethodDelete, pattern: path + "/{id}", auth: authSession, perm: write, handler: h.Delete},
+	}
+}
+
 // routeTable e a tabela completa. Recebe os handlers para os testes conseguirem
 // montar a tabela sem banco — eles inspecionam metadado, nao chamam handler.
 //
@@ -50,12 +86,9 @@ type route struct {
 // registra-la e responder 404 no handler. Assim a resposta e byte a byte a mesma
 // de qualquer caminho inexistente: um 404 "especial" ainda revelaria que a rota
 // existe, que e justamente o que o §F3.1 quer evitar ao pedir 404 em vez de 403.
-func routeTable(
-	health *handler.HealthHandler,
-	auth *handler.AuthHandler,
-	users *handler.UserHandler,
-	allowOpenRegistration bool,
-) []route {
+func routeTable(h handlers, allowOpenRegistration bool) []route {
+	health, auth, users := h.health, h.auth, h.users
+
 	routes := []route{
 		// Operacionais: publicos e fora do rate limit.
 		{method: http.MethodGet, pattern: "/api/health", auth: authPublic, skipGlobalRateLimit: true, handler: health.Health},
@@ -76,6 +109,12 @@ func routeTable(
 		{method: http.MethodPost, pattern: "/api/users", auth: authSession, perm: authz.UserManage, handler: users.Create},
 		{method: http.MethodPatch, pattern: "/api/users/{id}", auth: authSession, perm: authz.UserManage, handler: users.Patch},
 	}
+
+	// Dominio. Equipment e products sao catalogo global; stores e o recurso
+	// escopado por loja (ver entity.StoreSpec.ScopeColumn).
+	routes = append(routes, crudRoutes("/api/stores", authz.StoreRead, authz.StoreWrite, h.stores)...)
+	routes = append(routes, crudRoutes("/api/equipment", authz.EquipRead, authz.EquipWrite, h.equipment)...)
+	routes = append(routes, crudRoutes("/api/products", authz.ProductRead, authz.ProductWrite, h.products)...)
 
 	if allowOpenRegistration {
 		routes = append(routes, route{

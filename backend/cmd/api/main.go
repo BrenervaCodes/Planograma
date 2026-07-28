@@ -21,6 +21,7 @@ import (
 
 	"planograma/backend/internal/crypto"
 	"planograma/backend/internal/domain/derr"
+	"planograma/backend/internal/domain/entity"
 	"planograma/backend/internal/handler"
 	"planograma/backend/internal/middleware"
 	"planograma/backend/internal/platform"
@@ -119,15 +120,27 @@ func newRouter(cfg platform.Config, log zerolog.Logger, db *gorm.DB) (http.Handl
 	})
 	userService := service.NewUserService(users, userStores, hasher, log)
 
+	storeService := service.NewStoreService(
+		postgres.NewResourceRepository[entity.Store](db, entity.StoreSpec), log)
+	equipmentService := service.NewEquipmentService(
+		postgres.NewResourceRepository[entity.Equipment](db, entity.EquipmentSpec), log)
+	productService := service.NewProductService(
+		postgres.NewResourceRepository[entity.Product](db, entity.ProductSpec), log)
+
 	authLimiter := middleware.NewLimiter(cfg.RateLimitAuth, nil)
 	globalLimiter := middleware.NewLimiter(cfg.RateLimitGlobal, nil)
 
-	authHandler := handler.NewAuthHandler(authService, authLimiter, cfg.CookieSecure, nil)
-	userHandler := handler.NewUserHandler(userService, authLimiter)
-	health := handler.NewHealthHandler(
-		func(ctx context.Context) error { return platform.Ping(ctx, db) },
-		buildInfo(),
-	)
+	appHandlers := handlers{
+		auth:      handler.NewAuthHandler(authService, authLimiter, cfg.CookieSecure, nil),
+		users:     handler.NewUserHandler(userService, authLimiter),
+		stores:    handler.NewResourceHandler(storeService),
+		equipment: handler.NewResourceHandler(equipmentService),
+		products:  handler.NewResourceHandler(productService),
+		health: handler.NewHealthHandler(
+			func(ctx context.Context) error { return platform.Ping(ctx, db) },
+			buildInfo(),
+		),
+	}
 
 	r := chi.NewRouter()
 
@@ -153,7 +166,7 @@ func newRouter(cfg platform.Config, log zerolog.Logger, db *gorm.DB) (http.Handl
 		log.Warn().Msg("ALLOW_OPEN_REGISTRATION=false: POST /api/auth/register nao esta registrada")
 	}
 
-	mount(r, routeTable(health, authHandler, userHandler, cfg.AllowOpenRegistration), routeDeps{
+	mount(r, routeTable(appHandlers, cfg.AllowOpenRegistration), routeDeps{
 		globalLimiter: globalLimiter,
 		authLimiter:   authLimiter,
 		requireSession: middleware.Session(sessions, userStores, middleware.SessionOptions{
