@@ -25,13 +25,14 @@ func tabela(t *testing.T) []route {
 func tabelaCom(t *testing.T, allowOpenRegistration bool) []route {
 	t.Helper()
 	return routeTable(handlers{
-		health:    &handler.HealthHandler{},
-		auth:      &handler.AuthHandler{},
-		users:     &handler.UserHandler{},
-		files:     &handler.FileHandler{},
-		stores:    &handler.ResourceHandler[entity.Store]{},
-		equipment: &handler.ResourceHandler[entity.Equipment]{},
-		products:  &handler.ResourceHandler[entity.Product]{},
+		health:     &handler.HealthHandler{},
+		auth:       &handler.AuthHandler{},
+		users:      &handler.UserHandler{},
+		files:      &handler.FileHandler{},
+		stores:     &handler.ResourceHandler[entity.Store]{},
+		equipment:  &handler.ResourceHandler[entity.Equipment]{},
+		products:   &handler.ResourceHandler[entity.Product]{},
+		planograms: &handler.ResourceHandler[entity.Planogram]{},
 	}, allowOpenRegistration, testUploadBytes)
 }
 
@@ -219,9 +220,10 @@ func TestRegistroFechadoMantemAsInvariantes(t *testing.T) {
 // leitura nos GET e a de escrita nas mutantes.
 func TestCrudDeDominioTemAsCincoRotasComPermissao(t *testing.T) {
 	esperado := map[string]struct{ read, write authz.Perm }{
-		"/api/stores":    {authz.StoreRead, authz.StoreWrite},
-		"/api/equipment": {authz.EquipRead, authz.EquipWrite},
-		"/api/products":  {authz.ProductRead, authz.ProductWrite},
+		"/api/stores":     {authz.StoreRead, authz.StoreWrite},
+		"/api/equipment":  {authz.EquipRead, authz.EquipWrite},
+		"/api/products":   {authz.ProductRead, authz.ProductWrite},
+		"/api/planograms": {authz.PlanoRead, authz.PlanoWrite},
 	}
 
 	porChave := make(map[string]route)
@@ -256,7 +258,7 @@ func TestCrudDeDominioTemAsCincoRotasComPermissao(t *testing.T) {
 // mutante — mas sem isso uma role desconhecida leria tudo, e o default tem que ser
 // negar.
 func TestRotasDeLeituraDeDominioDeclaramPermissao(t *testing.T) {
-	prefixos := []string{"/api/stores", "/api/equipment", "/api/products"}
+	prefixos := []string{"/api/stores", "/api/equipment", "/api/products", "/api/planograms"}
 
 	for _, rt := range tabela(t) {
 		if rt.method != http.MethodGet {

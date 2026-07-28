@@ -291,3 +291,33 @@ Uma linha por decisão, com o motivo. Só entra aqui o que o planejamento não e
   `ParseMultipartForm` (o corpo já está limitado pelo `MaxBytesReader` duas linhas acima) e `G304` no
   `os.Open` (o caminho sai de `resolve()`, que recusa traversal). O achado de `contextcheck` era
   melhorável de verdade e foi corrigido: o logger é derivado uma vez, antes do `defer`.
+
+## F6
+
+- **`layout_data` sai como objeto** — perguntado e confirmado com o Matheus, como o §F6 manda
+  ("Pare e pergunte"). A entrada aceita objeto e string com JSON dentro; a saída é sempre objeto. O
+  custo é uma linha do `PlanogramEditor.jsx` (`JSON.parse(planogram.layout_data)` →
+  `planogram.layout_data`), registrada como pendência da F8+ no README. Não toquei no frontend: o
+  §2.1 proíbe fora da F0.
+- **`Spec.HardDelete`, e o default é soft delete.** `planograms` é a única entidade sem `deleted_at`
+  (§6.3), então o `DELETE` remove a linha. O zero value do bool é o caso comum (soft), para uma
+  entidade nova não virar hard delete por esquecimento — o inverso silenciaria perda de dado.
+- **A assinatura de `Invariant` ganhou `ctx` e `actor`.** O planograma valida `store_id`/
+  `equipment_id` contra o **escopo** do ator, o que exige ir ao banco. A alternativa era um service
+  paralelo só para planograma, duplicando o CRUD.
+- **Escopo de FK é 422, não 404.** No `GET`/`PATCH`/`DELETE` de um planograma fora do escopo a
+  resposta é 404 (o recurso não existe para aquele ator). Mas no `POST`/`PATCH` que *informa* uma
+  loja fora do escopo, o que não existe é a **loja informada** — então é 422 com `details` no campo,
+  que é o que permite o cliente corrigir. Mesma mensagem para "não existe" e "fora do escopo".
+- **Erro de infraestrutura na checagem de escopo sobe como erro**, não vira 422. Um 422 diria que a
+  loja não existe quando na verdade o banco caiu.
+- **`KindUUID` e `KindJSON` novos no `Spec`.** FK e JSONB precisam de conversão própria a partir do
+  JSON cru.
+- **`JSONObject.Value()` devolve `"{}"` para nil**, não NULL: a coluna é `NOT NULL DEFAULT '{}'`.
+- **`total_products`/`space_utilization` não são recalculados** (§F6 explícito). São validados apenas
+  como não-negativos.
+- **`store_id` e `equipment_id` são filtros de listagem.** A tela navega loja → planogramas.
+- **O helper `listSQL` dos testes de repository reimplementa a query do repository**, e por isso
+  ficou dessincronizado quando o `HardDelete` entrou — o teste passou medindo a coisa errada até eu
+  corrigir. Está comentado no arquivo: o que protege de verdade é a validação por `curl` de cada fase
+  e os testes de integração da F9.

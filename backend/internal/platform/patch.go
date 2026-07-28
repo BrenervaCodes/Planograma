@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 
 	"planograma/backend/internal/domain/derr"
@@ -126,6 +127,28 @@ func convertField(field entity.Field, raw json.RawMessage) (any, error) {
 			return nil, err
 		}
 		return n, nil
+
+	case entity.KindUUID:
+		var s string
+		if err := json.Unmarshal(raw, &s); err != nil {
+			return nil, fmt.Errorf("esperava um uuid em texto")
+		}
+		s = strings.TrimSpace(s)
+		if s == "" {
+			return nil, nil
+		}
+		id, err := uuid.Parse(s)
+		if err != nil {
+			return nil, fmt.Errorf("%q nao e um uuid valido", s)
+		}
+		return id, nil
+
+	case entity.KindJSON:
+		obj, err := entity.ParseJSONObject(raw)
+		if err != nil {
+			return nil, err
+		}
+		return obj, nil
 
 	case entity.KindDecimalArray:
 		arr, err := entity.ParseDecimalArray(raw)

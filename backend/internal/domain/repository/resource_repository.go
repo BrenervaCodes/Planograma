@@ -29,10 +29,11 @@ type ResourceRepository[T any] interface {
 	// Update aplica changes com version = version + 1 e updated_by no mesmo UPDATE.
 	Update(ctx context.Context, actor authz.Actor, id uuid.UUID, changes entity.Changes) (*T, error)
 
-	// SoftDelete conta as dependencias e, se houver alguma, devolve derr.Conflict
-	// com a contagem. Sem dependencia, marca deleted_at. Contagem e remocao
-	// acontecem na mesma transacao, senao uma dependencia criada no meio passaria.
-	SoftDelete(ctx context.Context, actor authz.Actor, id uuid.UUID) error
+	// Delete conta as dependencias e, se houver alguma, devolve derr.Conflict com a
+	// contagem. Sem dependencia, marca deleted_at — ou remove a linha, quando o Spec
+	// declara HardDelete. Contagem e remocao acontecem na mesma transacao, senao uma
+	// dependencia criada no meio passaria.
+	Delete(ctx context.Context, actor authz.Actor, id uuid.UUID) error
 
 	// ExistsInScope diz se o id existe e o ator alcanca. Usado pela F6 para validar
 	// store_id/equipment_id de um planograma.

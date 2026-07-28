@@ -20,14 +20,22 @@ import (
 // O comportamento contra o banco de verdade (tipos, transacao, FK) e coberto pelos
 // testes de integracao da F9 e pela validacao por curl de cada fase.
 
+// listSQL espelha o que resourceRepository.base()+List() montam.
+//
+// Reimplementar aqui e o preco de inspecionar SQL sem executar: se o repository
+// mudar e este helper nao, o teste passa medindo a coisa errada. O que protege
+// contra isso e a validacao por curl de cada fase e os testes de integracao da F9 —
+// e o fato de o helper ser dirigido pelo mesmo Spec.
 func listSQL(t *testing.T, spec entity.Spec, actor authz.Actor, q entity.ListQuery) string {
 	t.Helper()
 
 	db := dryRunDB(t)
 	captured := ""
 
-	// Reproduz o que o repository monta, no mesmo *gorm.DB em DryRun.
-	tx := db.Table(spec.Table).Where(spec.Table + `."deleted_at" IS NULL`)
+	tx := db.Table(spec.Table)
+	if !spec.HardDelete {
+		tx = tx.Where(spec.Table + `."deleted_at" IS NULL`)
+	}
 	if spec.ScopeColumn != "" {
 		tx = postgres.ScopeStores(tx, actor, spec.Table+`."`+spec.ScopeColumn+`"`)
 	}
@@ -201,4 +209,63 @@ func TestDependentes_ApontamParaTabelasReais(t *testing.T) {
 			}
 		})
 	}
+}
+
+// --- F6: planograms nao tem deleted_at ---
+
+// A tabela planograms **nao tem** a coluna deleted_at (§6.3), entao nenhuma query
+// dela pode filtrar por ela — seria erro de SQL na primeira listagem.
+func TestList_PlanogramaNaoFiltraDeletedAt(t *testing.T) {
+	got := listSQL(t, entity.PlanogramSpec, adminActor(), entity.ListQuery{Limit: 10})
+
+	assert.NotContains(t, got, "deleted_at",
+		"planograms nao tem a coluna: qualquer referencia quebraria o SQL")
+	assert.Contains(t, got, `FROM "planograms"`)
+}
+
+// E as outras tres continuam filtrando.
+func TestList_SoftDeleteContinuaNasOutrasEntidades(t *testing.T) {
+	for name, spec := range map[string]entity.Spec{
+		"stores":    entity.StoreSpec,
+		"equipment": entity.EquipmentSpec,
+		"products":  entity.ProductSpec,
+	} {
+		t.Run(name, func(t *testing.T) {
+			assert.False(t, spec.HardDelete, "%s tem soft delete", name)
+			got := listSQL(t, spec, adminActor(), entity.ListQuery{Limit: 10})
+			assert.Contains(t, got, `deleted_at" IS NULL`)
+		})
+	}
+
+	assert.True(t, entity.PlanogramSpec.HardDelete, "planograms e hard delete")
+}
+
+// Planograma e escopado por store_id, nao por id.
+func TestList_PlanogramaEscopadoPorStoreID(t *testing.T) {
+	loja := uuid.New()
+	escopado := authz.Actor{
+		UserID: uuid.New(), Role: authz.RoleEditor,
+		ScopeAllStores: false, StoreIDs: []uuid.UUID{loja},
+	}
+
+	got := listSQL(t, entity.PlanogramSpec, escopado, entity.ListQuery{Limit: 10})
+	assert.Contains(t, got, `planograms."store_id" IN`)
+	assert.Contains(t, got, loja.String())
+
+	// Sem loja nenhuma: lista vazia.
+	semLoja := authz.Actor{UserID: uuid.New(), Role: authz.RoleEditor, ScopeAllStores: false}
+	assert.Contains(t, listSQL(t, entity.PlanogramSpec, semLoja, entity.ListQuery{Limit: 10}), "1 = 0")
+}
+
+// A tela navega loja -> planogramas, entao store_id tem que ser filtro de listagem.
+func TestPlanogramaFiltraPorStoreID(t *testing.T) {
+	column, ok := entity.PlanogramSpec.Filters["store_id"]
+	require.True(t, ok, "store_id tem que ser filtro: a tela navega loja -> planogramas")
+	assert.Equal(t, "store_id", column)
+
+	got := listSQL(t, entity.PlanogramSpec, adminActor(), entity.ListQuery{
+		Limit:   10,
+		Filters: map[string]string{"store_id": "11111111-1111-1111-1111-111111111111"},
+	})
+	assert.Contains(t, got, `"store_id" = '11111111-1111-1111-1111-111111111111'`)
 }

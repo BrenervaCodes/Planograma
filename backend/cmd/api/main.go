@@ -129,23 +129,30 @@ func newRouter(cfg platform.Config, log zerolog.Logger, db *gorm.DB) (http.Handl
 	fileService := service.NewFileService(
 		postgres.NewFileRepository(db), fileStore, cfg.PublicBaseURL, log, nil)
 
-	storeService := service.NewStoreService(
-		postgres.NewResourceRepository[entity.Store](db, entity.StoreSpec), log)
-	equipmentService := service.NewEquipmentService(
-		postgres.NewResourceRepository[entity.Equipment](db, entity.EquipmentSpec), log)
+	storeRepo := postgres.NewResourceRepository[entity.Store](db, entity.StoreSpec)
+	equipmentRepo := postgres.NewResourceRepository[entity.Equipment](db, entity.EquipmentSpec)
+
+	storeService := service.NewStoreService(storeRepo, log)
+	equipmentService := service.NewEquipmentService(equipmentRepo, log)
 	productService := service.NewProductService(
 		postgres.NewResourceRepository[entity.Product](db, entity.ProductSpec), log)
+	// O planograma valida store_id/equipment_id contra o escopo do ator, entao precisa
+	// dos repositories dos dois.
+	planogramService := service.NewPlanogramService(
+		postgres.NewResourceRepository[entity.Planogram](db, entity.PlanogramSpec),
+		storeRepo, equipmentRepo, log)
 
 	authLimiter := middleware.NewLimiter(cfg.RateLimitAuth, nil)
 	globalLimiter := middleware.NewLimiter(cfg.RateLimitGlobal, nil)
 
 	appHandlers := handlers{
-		auth:      handler.NewAuthHandler(authService, authLimiter, cfg.CookieSecure, nil),
-		users:     handler.NewUserHandler(userService, authLimiter),
-		files:     handler.NewFileHandler(fileService, cfg.MaxUploadBytes),
-		stores:    handler.NewResourceHandler(storeService),
-		equipment: handler.NewResourceHandler(equipmentService),
-		products:  handler.NewResourceHandler(productService),
+		auth:       handler.NewAuthHandler(authService, authLimiter, cfg.CookieSecure, nil),
+		users:      handler.NewUserHandler(userService, authLimiter),
+		files:      handler.NewFileHandler(fileService, cfg.MaxUploadBytes),
+		stores:     handler.NewResourceHandler(storeService),
+		equipment:  handler.NewResourceHandler(equipmentService),
+		products:   handler.NewResourceHandler(productService),
+		planograms: handler.NewResourceHandler(planogramService),
 		health: handler.NewHealthHandler(
 			func(ctx context.Context) error { return platform.Ping(ctx, db) },
 			buildInfo(),

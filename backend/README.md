@@ -7,7 +7,7 @@ Módulo Go: **`planograma/backend`**. O remote do repositório é
 `github.com/BrenervaCodes/Projeto_Planograma`, mas o path canônico foi trocado pelo fallback
 do §3 do `PLANEJAMENTO.md` — ver `DECISIONS.md`.
 
-## Estado atual: F5 concluída
+## Estado atual: F6 concluída
 
 | Fase | O que entrou |
 |---|---|
@@ -17,14 +17,19 @@ do §3 do `PLANEJAMENTO.md` — ver `DECISIONS.md`.
 | **F3.1** | Migration `0005_users_created_by`, `POST /api/users`, caminho **único** de criação de usuário compartilhado com o auto-registro, rate limit por usuário na rota que roda Argon2, `ALLOW_OPEN_REGISTRATION` funcionando, 404 em JSON para caminho inexistente |
 | **F4** | CRUD de `stores`, `equipment` e `products` — listagem com `order`/`limit`/`q`/filtros **no banco**, `PATCH` com `null` explícito apagando o campo, `version`/`updated_by` em toda escrita, `DELETE` com contagem de dependência → 409 ou soft delete, escopo por loja aplicado em `stores` |
 | **F5** | Upload de arquivo em disco: content-type por magic bytes, `storage_key` gerada pelo servidor, checksum sha256, limite de corpo por rota, `GET` autenticado com stream, `DELETE` por dono ou admin |
+| **F6** | CRUD de `planograms` com `layout_data` em JSONB (aceita objeto e string, devolve **objeto**), `store_id`/`equipment_id` validados contra o escopo do ator, validação mínima de shape do layout, hard delete |
 
-**Pendente (fases seguintes, na ordem):** F6 planograms · F7 `DEV_AUTO_LOGIN` ·
-F8 telas de login/registro · F9 testes de integração e CI.
+**Pendente (fases seguintes, na ordem):** F7 `DEV_AUTO_LOGIN` · F8 telas de login/registro ·
+F9 testes de integração e CI.
 
-`planograms` tem tabela mas **nenhum endpoint** — é a F6. `DEV_AUTO_LOGIN` continua sem efeito:
-o bypass e as quatro travas dele são a F7. `products.photo_file_id` existe no schema mas **não é
-gravável pela API**: o front põe a URL devolvida pelo upload em `products.photo`, que é o que
-`<img src>` consome — ligar os dois campos não estava no plano.
+`DEV_AUTO_LOGIN` continua sem efeito: o bypass e as quatro travas dele são a F7.
+`products.photo_file_id` existe no schema mas **não é gravável pela API**: o front põe a URL
+devolvida pelo upload em `products.photo`, que é o que `<img src>` consome — ligar os dois campos
+não estava no plano.
+
+⚠️ **A F8+ precisa ajustar uma linha do frontend.** `PlanogramEditor.jsx` faz
+`JSON.parse(planogram.layout_data)`; a API devolve **objeto**, então essa linha vira
+`planogram.layout_data` direto. Decisão confirmada — ver `DECISIONS.md`.
 
 O frontend continua **100% em `localStorage`** (`src/api/base44Client.js`). A migração das telas
 de domínio para a API não está no escopo deste planejamento.
@@ -94,6 +99,56 @@ curl -i -b j -X POST localhost:8080/api/auth/change-password \
 
 curl -i -b j -X POST localhost:8080/api/auth/logout   # 204
 ```
+
+## Endpoints da F6 (planogramas)
+
+Mesmo contrato das outras entidades (`GET`/`GET {id}`/`POST`/`PATCH`/`DELETE`), com
+`planogram:read` nas leituras e `planogram:write` nas escritas.
+
+```bash
+# a tela navega loja -> planogramas
+curl -b j "localhost:8080/api/planograms?store_id=<store-uuid>"
+
+curl -b j -X POST localhost:8080/api/planograms -H 'Content-Type: application/json' -d '{
+  "name": "Bebidas - Padrao",
+  "store_id": "<store-uuid>",
+  "equipment_id": "<equipment-uuid>",
+  "layout_data": { "bays": 2, "shelves": [{ "id": "s1", "height": 45, "products": [] }] }
+}'
+```
+
+**`layout_data` sai como objeto.** Aceita **objeto** (canônico) e **string com JSON dentro** (o que
+o front manda hoje, porque guarda o layout com `JSON.stringify`), normaliza para JSONB ao gravar, e
+devolve sempre objeto:
+
+```
+entrada: "layout_data": "{\"bays\":1,\"shelves\":[]}"     ← string
+saída:   "layout_data": { "bays": 1, "shelves": [] }        ← objeto
+```
+
+Isso **quebra** o `JSON.parse(planogram.layout_data)` que `PlanogramEditor.jsx` faz hoje — é
+mudança de uma linha, listada como pendência da F8+ acima.
+
+**`layout_data` não é normalizado em tabelas** (§2.1): a forma do layout — coordenada explícita
+contra lista ordenada — é decisão de domínio ainda aberta, e normalizar agora seria escolher por
+antecipação.
+
+**Validação de shape é mínima:** objeto com `bays` inteiro entre 1 e 6 e `shelves` como array de
+`{ id, height, products[] }`. Layout vazio é válido (é o estado de um planograma recém-criado).
+Regra **física** — transbordo, peso por prateleira, facing mínimo, empilhamento — continua fora de
+escopo (§10).
+
+**`total_products` e `space_utilization` são gravados como o front manda.** O servidor **não**
+recalcula nesta fase: um planograma com layout vazio e `total_products: 42` é aceito como veio.
+
+**`store_id` e `equipment_id` são validados contra o escopo do ator**, não só contra a FK. A FK
+garante que a loja existe; o que ela não garante é que o ator alcança essa loja — sem a checagem, um
+editor com acesso a uma loja criaria planograma em outra só escolhendo o UUID. A resposta é **422**
+com o campo apontado e a mesma mensagem para "não existe" e "fora do escopo": diferenciar diria ao
+ator que a loja existe, só não é dele.
+
+**`DELETE` é definitivo, não soft.** `planograms` é a única entidade **sem** coluna `deleted_at`
+(§6.3), o que está declarado no `Spec` via `HardDelete`.
 
 ## Endpoints da F5 (arquivos)
 

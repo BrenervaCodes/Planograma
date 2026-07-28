@@ -61,13 +61,14 @@ type crudHandler interface {
 
 // handlers agrupa tudo que a tabela de rotas precisa.
 type handlers struct {
-	health    *handler.HealthHandler
-	auth      *handler.AuthHandler
-	users     *handler.UserHandler
-	files     *handler.FileHandler
-	stores    crudHandler
-	equipment crudHandler
-	products  crudHandler
+	health     *handler.HealthHandler
+	auth       *handler.AuthHandler
+	users      *handler.UserHandler
+	files      *handler.FileHandler
+	stores     crudHandler
+	equipment  crudHandler
+	products   crudHandler
+	planograms crudHandler
 }
 
 // crudRoutes gera as cinco rotas de um recurso, com a permissao de leitura nos GET
@@ -122,6 +123,7 @@ func routeTable(h handlers, allowOpenRegistration bool, maxUploadBytes int64) []
 	routes = append(routes, crudRoutes("/api/stores", authz.StoreRead, authz.StoreWrite, h.stores)...)
 	routes = append(routes, crudRoutes("/api/equipment", authz.EquipRead, authz.EquipWrite, h.equipment)...)
 	routes = append(routes, crudRoutes("/api/products", authz.ProductRead, authz.ProductWrite, h.products)...)
+	routes = append(routes, crudRoutes("/api/planograms", authz.PlanoRead, authz.PlanoWrite, h.planograms)...)
 
 	// Arquivos. O GET nao declara permissao: qualquer sessao le, porque a foto de um
 	// produto tem que abrir para quem enxerga o produto. O DELETE exige file:write e,

@@ -17,7 +17,10 @@ import (
 // current e o estado atual (nil no POST). Serve para as regras que dependem de
 // campo nao presente no PATCH: um PATCH so com `min_facing` precisa comparar com o
 // `max_facing` que ja esta gravado.
-type Invariant[T any] func(changes entity.Changes, current *T) error
+//
+// Recebe ctx e actor porque algumas invariantes precisam ir ao banco: o planograma
+// valida que store_id e equipment_id existem **e** estao no escopo de quem chama.
+type Invariant[T any] func(ctx context.Context, actor authz.Actor, changes entity.Changes, current *T) error
 
 // ResourceService e o CRUD comum de stores, equipment e products.
 //
@@ -53,7 +56,7 @@ func (s *ResourceService[T]) Get(ctx context.Context, actor authz.Actor, id uuid
 
 func (s *ResourceService[T]) Create(ctx context.Context, actor authz.Actor, changes entity.Changes) (*T, error) {
 	if s.invariant != nil {
-		if err := s.invariant(changes, nil); err != nil {
+		if err := s.invariant(ctx, actor, changes, nil); err != nil {
 			return nil, err
 		}
 	}
@@ -82,7 +85,7 @@ func (s *ResourceService[T]) Update(
 	}
 
 	if s.invariant != nil {
-		if err := s.invariant(changes, current); err != nil {
+		if err := s.invariant(ctx, actor, changes, current); err != nil {
 			return nil, err
 		}
 	}
@@ -101,7 +104,7 @@ func (s *ResourceService[T]) Update(
 }
 
 func (s *ResourceService[T]) Delete(ctx context.Context, actor authz.Actor, id uuid.UUID) error {
-	if err := s.repo.SoftDelete(ctx, actor, id); err != nil {
+	if err := s.repo.Delete(ctx, actor, id); err != nil {
 		return err
 	}
 	s.log.Info().

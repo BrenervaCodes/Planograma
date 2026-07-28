@@ -1,8 +1,11 @@
 package service
 
 import (
+	"context"
+
 	"github.com/shopspring/decimal"
 
+	"planograma/backend/internal/domain/authz"
 	"planograma/backend/internal/domain/derr"
 	"planograma/backend/internal/domain/entity"
 )
@@ -15,7 +18,7 @@ import (
 // e a coerencia entre valores.
 
 // storeInvariant valida os numeros de uma loja.
-func storeInvariant(changes entity.Changes, current *entity.Store) error {
+func storeInvariant(_ context.Context, _ authz.Actor, changes entity.Changes, current *entity.Store) error {
 	var details []derr.Detail
 
 	details = appendNonNegative(details, changes, "sales_area", "sales_area")
@@ -26,7 +29,7 @@ func storeInvariant(changes entity.Changes, current *entity.Store) error {
 }
 
 // equipmentInvariant valida dimensoes e prateleiras.
-func equipmentInvariant(changes entity.Changes, current *entity.Equipment) error {
+func equipmentInvariant(_ context.Context, _ authz.Actor, changes entity.Changes, current *entity.Equipment) error {
 	var details []derr.Detail
 
 	// Altura e largura zeradas fariam um equipamento sem area util: o editor
@@ -66,7 +69,7 @@ func equipmentInvariant(changes entity.Changes, current *entity.Equipment) error
 const maxShelves = 30
 
 // productInvariant valida faixas e pares min/max.
-func productInvariant(changes entity.Changes, current *entity.Product) error {
+func productInvariant(_ context.Context, _ authz.Actor, changes entity.Changes, current *entity.Product) error {
 	var details []derr.Detail
 
 	for _, field := range []string{"weight", "height", "width", "depth", "volume", "price", "cost", "monthly_sales"} {

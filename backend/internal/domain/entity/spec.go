@@ -23,6 +23,11 @@ const (
 	// KindDecimalArray e o NUMERIC[] de equipment.shelf_heights. Aceita array e
 	// tambem CSV, que e o que as telas mandam hoje.
 	KindDecimalArray
+	// KindUUID e uma FK (planograms.store_id, equipment_id).
+	KindUUID
+	// KindJSON e o JSONB de planograms.layout_data. Aceita objeto e tambem string
+	// com json dentro, que e o que o front manda hoje.
+	KindJSON
 )
 
 // Field descreve um campo gravavel.
@@ -71,6 +76,12 @@ type Spec struct {
 	// ScopeColumn e a coluna usada pelo escopo por loja. Vazio = catalogo global,
 	// sem escopo.
 	ScopeColumn string
+
+	// HardDelete diz que o DELETE remove a linha, em vez de marcar deleted_at.
+	// Vale para planograms, que **nao tem** a coluna (§6.3). O zero value e o caso
+	// comum (soft delete), para uma entidade nova nao virar hard delete por
+	// esquecimento.
+	HardDelete bool
 
 	// Dependents sao as checagens feitas antes do DELETE. Se alguma contar mais que
 	// zero, a resposta e 409 com a contagem.

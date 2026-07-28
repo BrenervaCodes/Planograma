@@ -34,7 +34,10 @@ func NewResourceRepository[T any](db *gorm.DB, spec entity.Spec) repository.Reso
 // base aplica o que vale para toda leitura: tabela certa, nao apagado, e o escopo
 // por loja do ator.
 func (r *resourceRepository[T]) base(ctx context.Context, actor authz.Actor) *gorm.DB {
-	q := r.db.WithContext(ctx).Table(r.spec.Table).Where(r.spec.Table + `."deleted_at" IS NULL`)
+	q := r.db.WithContext(ctx).Table(r.spec.Table)
+	if !r.spec.HardDelete {
+		q = q.Where(r.spec.Table + `."deleted_at" IS NULL`)
+	}
 	if r.spec.ScopeColumn != "" {
 		q = ScopeStores(q, actor, r.spec.Table+`."`+r.spec.ScopeColumn+`"`)
 	}
@@ -150,8 +153,10 @@ func (r *resourceRepository[T]) Update(
 	values["updated_by"] = actor.UserID
 	values["updated_at"] = gorm.Expr("NOW()")
 
-	tx := r.db.WithContext(ctx).Table(r.spec.Table).
-		Where(`"id" = ? AND "deleted_at" IS NULL`, id)
+	tx := r.db.WithContext(ctx).Table(r.spec.Table).Where(`"id" = ?`, id)
+	if !r.spec.HardDelete {
+		tx = tx.Where(`"deleted_at" IS NULL`)
+	}
 	if r.spec.ScopeColumn != "" {
 		tx = ScopeStores(tx, actor, `"`+r.spec.ScopeColumn+`"`)
 	}
@@ -167,14 +172,19 @@ func (r *resourceRepository[T]) Update(
 	return r.Get(ctx, actor, id)
 }
 
-func (r *resourceRepository[T]) SoftDelete(ctx context.Context, actor authz.Actor, id uuid.UUID) error {
+// Delete remove o recurso: soft delete (deleted_at) por default, ou remocao
+// definitiva quando o Spec declara HardDelete — planograms nao tem a coluna.
+func (r *resourceRepository[T]) Delete(ctx context.Context, actor authz.Actor, id uuid.UUID) error {
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		// FOR UPDATE na linha: sem o lock, uma dependencia criada entre a contagem e
-		// o UPDATE passaria pela checagem.
+		// a remocao passaria pela checagem.
 		locked := tx.Table(r.spec.Table).
 			Clauses(clause.Locking{Strength: "UPDATE"}).
 			Select("id").
-			Where(`"id" = ? AND "deleted_at" IS NULL`, id)
+			Where(`"id" = ?`, id)
+		if !r.spec.HardDelete {
+			locked = locked.Where(`"deleted_at" IS NULL`)
+		}
 		if r.spec.ScopeColumn != "" {
 			locked = ScopeStores(locked, actor, `"`+r.spec.ScopeColumn+`"`)
 		}
@@ -196,13 +206,18 @@ func (r *resourceRepository[T]) SoftDelete(ctx context.Context, actor authz.Acto
 			return err
 		}
 
-		res := tx.Table(r.spec.Table).
-			Where(`"id" = ? AND "deleted_at" IS NULL`, id).
-			Updates(map[string]any{
-				"deleted_at": gorm.Expr("NOW()"),
-				"updated_at": gorm.Expr("NOW()"),
-				"updated_by": actor.UserID,
-			})
+		var res *gorm.DB
+		if r.spec.HardDelete {
+			res = tx.Table(r.spec.Table).Where(`"id" = ?`, id).Delete(nil)
+		} else {
+			res = tx.Table(r.spec.Table).
+				Where(`"id" = ? AND "deleted_at" IS NULL`, id).
+				Updates(map[string]any{
+					"deleted_at": gorm.Expr("NOW()"),
+					"updated_at": gorm.Expr("NOW()"),
+					"updated_by": actor.UserID,
+				})
+		}
 		if res.Error != nil {
 			return r.translateWrite(res.Error)
 		}

@@ -341,6 +341,8 @@ var (
 	_ repository.SessionRepository   = (*SessionRepo)(nil)
 	_ repository.UserStoreRepository = (*UserStoreRepo)(nil)
 	_ repository.FileRepository      = (*FileRepo)(nil)
+
+	_ repository.ResourceRepository[entity.Planogram] = (*ResourceRepo[entity.Planogram])(nil)
 )
 
 // FileRepo e um FileRepository in-memory.
@@ -398,6 +400,131 @@ func (r *FileRepo) Live() []entity.File {
 		if f.DeletedAt == nil {
 			out = append(out, *f)
 		}
+	}
+	return out
+}
+
+// ResourceRepo e um ResourceRepository in-memory, o minimo para os testes de
+// handler exercitarem a pilha HTTP sem Postgres.
+//
+// A logica de listagem (order, q, filtros, escopo) **nao** e reimplementada aqui: ela
+// e verificada pelo SQL gerado em repository/postgres e pela validacao por curl. Um
+// dublê que refizesse a query estaria testando o dublê.
+type ResourceRepo[T any] struct {
+	mu   sync.Mutex
+	byID map[uuid.UUID]*T
+	// InScope controla o ExistsInScope. Vazio = aceita qualquer id.
+	InScope map[uuid.UUID]struct{}
+	// Spec e usado para saber se e hard delete.
+	Spec entity.Spec
+	// LastChanges guarda o ultimo Create/Update, para o teste inspecionar.
+	LastChanges entity.Changes
+	// Hydrate monta a entidade a partir das mudancas, quando o teste precisa que o
+	// resultado reflita o que foi gravado.
+	Hydrate func(id uuid.UUID, changes entity.Changes) T
+}
+
+func NewResourceRepo[T any](spec entity.Spec) *ResourceRepo[T] {
+	return &ResourceRepo[T]{byID: make(map[uuid.UUID]*T), Spec: spec}
+}
+
+func (r *ResourceRepo[T]) List(_ context.Context, _ authz.Actor, _ entity.ListQuery) ([]T, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := make([]T, 0, len(r.byID))
+	for _, v := range r.byID {
+		out = append(out, *v)
+	}
+	return out, nil
+}
+
+func (r *ResourceRepo[T]) Get(_ context.Context, _ authz.Actor, id uuid.UUID) (*T, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if v, ok := r.byID[id]; ok {
+		clone := *v
+		return &clone, nil
+	}
+	return nil, derr.NotFound(r.Spec.NotFound)
+}
+
+func (r *ResourceRepo[T]) Create(_ context.Context, _ authz.Actor, changes entity.Changes) (*T, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.LastChanges = changes
+
+	id := uuid.New()
+	var v T
+	if r.Hydrate != nil {
+		v = r.Hydrate(id, changes)
+	}
+	r.byID[id] = &v
+	clone := v
+	return &clone, nil
+}
+
+func (r *ResourceRepo[T]) Update(
+	_ context.Context, _ authz.Actor, id uuid.UUID, changes entity.Changes,
+) (*T, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.LastChanges = changes
+
+	if _, ok := r.byID[id]; !ok {
+		return nil, derr.NotFound(r.Spec.NotFound)
+	}
+	if r.Hydrate != nil {
+		v := r.Hydrate(id, changes)
+		r.byID[id] = &v
+	}
+	clone := *r.byID[id]
+	return &clone, nil
+}
+
+func (r *ResourceRepo[T]) Delete(_ context.Context, _ authz.Actor, id uuid.UUID) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, ok := r.byID[id]; !ok {
+		return derr.NotFound(r.Spec.NotFound)
+	}
+	delete(r.byID, id)
+	return nil
+}
+
+func (r *ResourceRepo[T]) ExistsInScope(_ context.Context, _ authz.Actor, id uuid.UUID) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.InScope) == 0 {
+		return true, nil
+	}
+	_, ok := r.InScope[id]
+	return ok, nil
+}
+
+// Allow registra um id como existente e dentro do escopo.
+func (r *ResourceRepo[T]) Allow(id uuid.UUID) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.InScope == nil {
+		r.InScope = map[uuid.UUID]struct{}{}
+	}
+	r.InScope[id] = struct{}{}
+}
+
+// Count devolve quantos registros existem.
+func (r *ResourceRepo[T]) Count() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.byID)
+}
+
+// IDs devolve os ids gravados.
+func (r *ResourceRepo[T]) IDs() []uuid.UUID {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := make([]uuid.UUID, 0, len(r.byID))
+	for id := range r.byID {
+		out = append(out, id)
 	}
 	return out
 }

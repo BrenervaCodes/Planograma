@@ -27,6 +27,10 @@ type fakeResourceRepo[T any] struct {
 	updated  entity.Changes
 	getErr   error
 	deleteOK bool
+
+	// exists controla o ExistsInScope. Vazio = aceita qualquer id.
+	exists    map[uuid.UUID]struct{}
+	existsErr error
 }
 
 func (f *fakeResourceRepo[T]) List(_ context.Context, _ authz.Actor, _ entity.ListQuery) ([]T, error) {
@@ -50,13 +54,30 @@ func (f *fakeResourceRepo[T]) Update(_ context.Context, _ authz.Actor, _ uuid.UU
 	return f.current, nil
 }
 
-func (f *fakeResourceRepo[T]) SoftDelete(_ context.Context, _ authz.Actor, _ uuid.UUID) error {
+func (f *fakeResourceRepo[T]) Delete(_ context.Context, _ authz.Actor, _ uuid.UUID) error {
 	f.deleteOK = true
 	return nil
 }
 
-func (f *fakeResourceRepo[T]) ExistsInScope(_ context.Context, _ authz.Actor, _ uuid.UUID) (bool, error) {
-	return f.current != nil, nil
+func (f *fakeResourceRepo[T]) ExistsInScope(_ context.Context, _ authz.Actor, id uuid.UUID) (bool, error) {
+	if f.existsErr != nil {
+		return false, f.existsErr
+	}
+	if len(f.exists) == 0 {
+		// Sem cenario montado, o dublê aceita qualquer id: os testes que se importam
+		// com escopo declaram os ids em `exists`.
+		return true, nil
+	}
+	_, ok := f.exists[id]
+	return ok, nil
+}
+
+// Allow registra um id como existente e dentro do escopo.
+func (f *fakeResourceRepo[T]) Allow(id uuid.UUID) {
+	if f.exists == nil {
+		f.exists = map[uuid.UUID]struct{}{}
+	}
+	f.exists[id] = struct{}{}
 }
 
 func dec(s string) decimal.Decimal { return decimal.RequireFromString(s) }

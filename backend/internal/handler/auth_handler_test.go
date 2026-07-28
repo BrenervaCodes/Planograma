@@ -46,6 +46,15 @@ type api struct {
 
 	fileRepo  *testsupport.FileRepo
 	fileStore *storage.FS
+	plano     planogramDeps
+}
+
+// planogramDeps sao os dubles que o teste de planograma usa para controlar escopo de
+// loja e de equipamento.
+type planogramDeps struct {
+	repo      *testsupport.ResourceRepo[entity.Planogram]
+	stores    *testsupport.ResourceRepo[entity.Store]
+	equipment *testsupport.ResourceRepo[entity.Equipment]
 }
 
 // storageKeys lista as chaves gravadas em disco, relativas a raiz. Usa o storage de
@@ -166,6 +175,25 @@ func newAPI(t *testing.T, opts apiOptions) *api {
 
 	userService := service.NewUserService(users, userStores, hasher, log)
 
+	planoRepo := testsupport.NewResourceRepo[entity.Planogram](entity.PlanogramSpec)
+	planoStores := testsupport.NewResourceRepo[entity.Store](entity.StoreSpec)
+	planoEquip := testsupport.NewResourceRepo[entity.Equipment](entity.EquipmentSpec)
+	planoRepo.Hydrate = func(id uuid.UUID, changes entity.Changes) entity.Planogram {
+		p := entity.Planogram{ID: id, Version: 1}
+		if v, ok := changes["name"].(string); ok {
+			p.Name = v
+		}
+		if v, ok := changes["store_id"].(uuid.UUID); ok {
+			p.StoreID = v
+		}
+		if v, ok := changes["layout_data"].(entity.JSONObject); ok {
+			p.LayoutData = v
+		}
+		return p
+	}
+	planogramService := service.NewPlanogramService(planoRepo, planoStores, planoEquip, log)
+	planogramHandler := handler.NewResourceHandler(planogramService)
+
 	fileRepo := testsupport.NewFileRepo()
 	fileStore, err := storage.NewFS(t.TempDir())
 	require.NoError(t, err)
@@ -215,6 +243,12 @@ func newAPI(t *testing.T, opts apiOptions) *api {
 			priv.Get("/files/{id}", fileHandler.Get)
 			priv.With(middleware.RequirePerm(authz.FileWrite)).
 				Delete("/files/{id}", fileHandler.Delete)
+
+			priv.With(middleware.RequirePerm(authz.PlanoRead)).Get("/planograms", planogramHandler.List)
+			priv.With(middleware.RequirePerm(authz.PlanoRead)).Get("/planograms/{id}", planogramHandler.Get)
+			priv.With(middleware.RequirePerm(authz.PlanoWrite)).Post("/planograms", planogramHandler.Create)
+			priv.With(middleware.RequirePerm(authz.PlanoWrite)).Patch("/planograms/{id}", planogramHandler.Patch)
+			priv.With(middleware.RequirePerm(authz.PlanoWrite)).Delete("/planograms/{id}", planogramHandler.Delete)
 		})
 	})
 
@@ -222,6 +256,7 @@ func newAPI(t *testing.T, opts apiOptions) *api {
 		router: r, users: users, sessions: sessions, userStores: userStores,
 		hasher: hasher, logs: logs, probe: probe,
 		fileRepo: fileRepo, fileStore: fileStore,
+		plano: planogramDeps{repo: planoRepo, stores: planoStores, equipment: planoEquip},
 	}
 }
 
