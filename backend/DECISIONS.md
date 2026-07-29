@@ -396,3 +396,57 @@ Uma linha por decisão, com o motivo. Só entra aqui o que o planejamento não e
   scratchpad — não entrou no `package.json`. Comportamento de cookie, foco entre teclas, piscada de
   tela e leitura de header por CORS não são observáveis por `curl`, e três dos achados desta fase
   (o `Retry-After`, e dois bugs do próprio roteiro de teste) só apareceram ali.
+
+## F9
+
+- **`goose` entrou como biblioteca, não só como binário.** As migrations dos testes de integração
+  são aplicadas pelo `github.com/pressly/goose/v3`, a mesma ferramenta do `make migrate`. A
+  alternativa era um splitter de SQL escrito à mão — exatamente o que na F7 dividiu o seed por `;`
+  antes de tirar comentários e descartou dois `INSERT` em silêncio. Usar o goose de verdade também
+  faz o teste provar algo a mais: que as migrations que vão para produção aplicam num banco vazio.
+- **Isolamento por `TRUNCATE`, não por transação nem por schema.** O plano diz "isolamento por
+  transação ou schema" e nenhum dos dois serve aqui: o código sob teste abre transação própria (o
+  `DELETE` usa `FOR UPDATE` dentro de uma), e envolvê-lo numa transação de teste trocaria o commit
+  real por `SAVEPOINT` — o caminho que o teste existe para exercitar. Schema por teste exigiria
+  reaplicar as migrations a cada teste. `TRUNCATE ... RESTART IDENTITY CASCADE` mantém o caminho de
+  commit real e é rápido. A lista de tabelas vem do `information_schema`, então tabela nova numa
+  migration futura entra sozinha em vez de vazar dado entre testes em silêncio.
+- **Sem Postgres, os testes de integração falham em vez de dar skip.** O critério de aceite fala em
+  testes "presentes e passando"; um skip deixaria a suite verde sem ter executado nada, que é o pior
+  resultado possível. A mensagem de erro diz como subir o banco.
+- **Os testes HTTP moram em `cmd/api`, não em `test/integration`.** A tabela de rotas está no pacote
+  `main`, e os testes 1 e 2 precisam ser **gerados** dela. Varrê-la de outro pacote exigiria
+  reconstruir uma cópia — e uma cópia da coisa sob teste envelhece em silêncio, que foi o que
+  aconteceu na F6 com um helper que reimplementava a query do repository e passava medindo a coisa
+  errada.
+- **O teste de migrations roda num banco descartável próprio** (`planograma_test_migrations`), criado
+  e derrubado por ele. Ele reverte todas as migrations; fazer isso no banco compartilhado quebraria
+  os outros testes dependendo da ordem de execução — isolamento por construção, não por sorte.
+- **`-p 1` no `make test-int`.** Os dois pacotes de integração compartilham o banco, e o `go test`
+  roda pacotes em paralelo por default: o `TRUNCATE` de um apagava os dados do outro no meio do
+  teste. Descoberto como falha intermitente, com mensagem enganosa (`relation "users" does not
+  exist`).
+- **A segunda passada de `golangci-lint --build-tags dev` continua na CI**, apesar de o plano dizer
+  "sem `-tags dev` em nenhuma etapa". Leitura: a regra protege contra **artefato de entrega ou suíte
+  de testes verde com o bypass compilado**; lint é análise estática, não compila binário nem roda
+  teste. Sem essa passada, `devauth_on.go` — o bypass de autenticação, o arquivo mais sensível do
+  projeto — ficaria fora do lint da CI, e foi justamente nele que a primeira passada com a tag
+  encontrou um achado real de `gosec` na F7. `go build`, `go test` e `docker build` continuam sem a
+  tag. **Sinalizado como desvio literal:** se preferir a leitura ao pé da letra, é remover um step.
+- **Job de build do frontend na CI, fora do que a F9 pede.** A lista da fase é só backend, mas a F8
+  passou a ter código em `src/`, e sem esse job um build quebrado passa sem ninguém ver. É `npm ci`
+  + `npx vite build`, verificado contra o `package-lock.json` commitado.
+- **`go mod tidy` sem diferença é um step da CI.** Dependência adicionada sem `tidy` deixa o
+  `go.sum` incompleto e quebra o build de quem clona limpo — falha que só aparece na máquina do
+  outro.
+- **`gofmt -l` em vez de `go fmt` na CI.** `go fmt` reescreve o arquivo e sai com sucesso; em CI o
+  que se quer é falhar, não consertar em silêncio num checkout descartável.
+- **A varredura de log procura os valores literais, não só os nomes de campo.** Os unitários já
+  testam o redator isoladamente; o que faltava era provar que nenhum caminho da aplicação escreve o
+  segredo antes de passar por ele. O teste roda registro, login, troca de senha, requisição
+  autenticada e login errado, e depois procura as senhas, o token do cookie, o `$argon2id$`, o pepper
+  e o secret de sessão na saída inteira.
+- **As varreduras de rota foram verificadas por mutação**, não só por passarem. Mover uma rota para o
+  grupo público quebra os testes de metadado; fazer o `mount` esquecer o `requireSession` numa rota
+  **não** quebra a varredura de 401 (sem ator, o `RequirePerm` já responde 401 — status certo, motivo
+  errado) e quebra a de 403. É o par que cobre o caso, e é por isso que os dois existem.

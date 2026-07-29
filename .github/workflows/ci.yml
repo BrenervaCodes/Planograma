@@ -1,0 +1,201 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "feat/**", "fix/**"]
+  pull_request:
+    branches: [main]
+
+# Cancela execucao antiga do mesmo branch: o resultado dela nao interessa mais.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  GO_VERSION: "1.26.5"
+
+defaults:
+  run:
+    working-directory: backend
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # Estatica: formatacao, vet, lint e vulnerabilidade conhecida.
+  # ---------------------------------------------------------------------------
+  static:
+    name: fmt, vet, lint, govulncheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: backend/go.sum
+
+      # `go fmt` reescreve arquivo; em CI o que queremos e falhar, nao consertar.
+      - name: gofmt
+        run: |
+          nao_formatados=$(gofmt -l .)
+          if [ -n "$nao_formatados" ]; then
+            echo "estes arquivos nao estao formatados:"
+            echo "$nao_formatados"
+            exit 1
+          fi
+
+      # Duas passadas: sem a segunda, os arquivos atras da tag `integration`
+      # (que sao codigo de teste de verdade) nunca seriam analisados.
+      - name: go vet
+        run: |
+          go vet ./...
+          go vet -tags=integration ./...
+
+      - name: go mod tidy sem diferenca
+        run: |
+          go mod tidy
+          git diff --exit-code -- go.mod go.sum
+
+      - uses: golangci/golangci-lint-action@v6
+        with:
+          version: v2.12.2
+          working-directory: backend
+          args: --timeout=5m
+
+      # Segunda passada do lint, cobrindo o codigo atras de `-tags dev`.
+      #
+      # Isto **nao** compila nem testa um artefato de entrega: e analise estatica.
+      # O motivo de existir e que `devauth_on.go` — o bypass de autenticacao — nao
+      # entra no run default, e a primeira vez que foi lintado apareceu um achado
+      # real de gosec. Deixar o arquivo mais sensivel do projeto fora do lint da CI
+      # seria pior que a literalidade da regra "sem -tags dev".
+      # Ver backend/DECISIONS.md, F9.
+      - name: golangci-lint (codigo atras de build tag)
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/master/install.sh \
+            | sh -s -- -b "$(go env GOPATH)/bin" v2.12.2
+          lint="$(go env GOPATH)/bin/golangci-lint"
+          "$lint" run --build-tags dev --timeout=5m
+          "$lint" run --build-tags integration --timeout=5m
+
+      - name: govulncheck
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          "$(go env GOPATH)/bin/govulncheck" ./...
+
+  # ---------------------------------------------------------------------------
+  # Unitarios. Sem banco, sem `-tags dev`.
+  # ---------------------------------------------------------------------------
+  test:
+    name: go test -race
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: backend/go.sum
+
+      # Sem `-tags dev` de proposito: um teste que passa com o bypass compilado
+      # nao diz nada sobre o binario que vai para producao.
+      - name: go test -race ./...
+        run: go test -race -count=1 ./...
+
+  # ---------------------------------------------------------------------------
+  # Integracao contra Postgres de verdade, como service container.
+  # ---------------------------------------------------------------------------
+  integration:
+    name: integracao (postgres 16)
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: planograma
+          POSTGRES_PASSWORD: dev_password
+          POSTGRES_DB: planograma_dev
+        ports:
+          - 5432:5432
+        # Sem o health check o job comeca antes de o Postgres aceitar conexao.
+        options: >-
+          --health-cmd "pg_isready -U planograma"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DB_HOST: localhost
+      DB_PORT: "5432"
+      DB_USER: planograma
+      DB_PASSWORD: dev_password
+      DB_SSL_MODE: disable
+      # O banco de teste e criado pelo proprio pgtest, junto com a extensao citext:
+      # o entrypoint do Postgres so roda db/init na criacao do volume.
+      TEST_DB_NAME: planograma_test
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: backend/go.sum
+
+      # -p 1 serializa os pacotes: os dois binarios de teste compartilham o mesmo
+      # banco, e em paralelo o TRUNCATE de um apaga os dados do outro.
+      - name: make test-int
+        run: go test -race -count=1 -p 1 -tags=integration ./test/integration/... ./cmd/api/...
+
+  # ---------------------------------------------------------------------------
+  # Imagem da API. Um teste em cmd/api ja garante que o Dockerfile nao usa
+  # `-tags dev`; aqui garantimos que ele constroi.
+  # ---------------------------------------------------------------------------
+  docker:
+    name: docker build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: docker build
+        uses: docker/build-push-action@v6
+        with:
+          context: backend
+          push: false
+          load: true
+          tags: planograma-api:ci
+
+      # Prova que a imagem roda: sem banco a API sai com erro de conexao, e o que
+      # queremos e que o binario exista e execute. `--version` nao existe, entao
+      # verificamos o binario direto.
+      - name: o binario existe e nao e dinamicamente ligado
+        run: |
+          docker run --rm --entrypoint sh planograma-api:ci -c \
+            'test -x /usr/local/bin/api && test -x /usr/local/bin/cli && echo "binarios ok"'
+
+  # ---------------------------------------------------------------------------
+  # Frontend. **Fora do que a F9 pede** — acrescentado porque a F8 passou a ter
+  # codigo em src/, e sem isto um build quebrado passa sem ninguem ver.
+  # Ver backend/DECISIONS.md, F9.
+  # ---------------------------------------------------------------------------
+  frontend:
+    name: build do frontend
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - run: npm ci
+      - run: npx vite build

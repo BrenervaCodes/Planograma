@@ -7,7 +7,7 @@ Módulo Go: **`planograma/backend`**. O remote do repositório é
 `github.com/BrenervaCodes/Projeto_Planograma`, mas o path canônico foi trocado pelo fallback
 do §3 do `PLANEJAMENTO.md` — ver `DECISIONS.md`.
 
-## Estado atual: F8 concluída
+## Estado atual: F9 concluída — planejamento completo
 
 | Fase | O que entrou |
 |---|---|
@@ -20,8 +20,10 @@ do §3 do `PLANEJAMENTO.md` — ver `DECISIONS.md`.
 | **F6** | CRUD de `planograms` com `layout_data` em JSONB (aceita objeto e string, devolve **objeto**), `store_id`/`equipment_id` validados contra o escopo do ator, validação mínima de shape do layout, hard delete |
 | **F7** | `DEV_AUTO_LOGIN` atrás de build tag, config, ruído e teste; `db/seed/` + `make db-seed`; `Dockerfile` |
 | **F8** | Telas de login/registro/usuários no frontend (`src/api/http.js`, `src/auth/`, `src/pages/Login.jsx`, `Register.jsx`, `Users.jsx`), `RequireAuth`, shell com nome/e-mail/Sair; no backend, **`Retry-After` no `Access-Control-Expose-Headers`** |
+| **F9** | `internal/testsupport/pgtest` (banco de teste real, migrations pelo goose, isolamento por truncate), `test/integration/` (banco), `cmd/api/app_integration_test.go` (HTTP), os oito testes exigidos, varredura de log, `make test-int`, `make vuln`, `.github/workflows/ci.yml` |
 
-**Pendente (fases seguintes, na ordem):** F9 testes de integração e CI.
+**Pendente:** nada do `PLANEJAMENTO.md`, exceto o **F0** — que nenhuma fase executou. Ver o fim
+deste arquivo.
 
 ### O que a F8 mudou no backend
 
@@ -51,18 +53,94 @@ O frontend fala com a API por `src/api/http.js`, o **único** lugar que faz `fet
 `details`/`request_id`/`retry_after`, `204` → `null`, e um handler global de `401` que zera o estado
 de autenticação. `VITE_API_URL` vem de `.env.local` (já no `.gitignore`).
 
+## Testes (F9)
+
+```bash
+make test        # unitarios, -race, sem banco e sem -tags dev
+make test-dev    # unitarios com -tags dev, exercitando o bypass
+make test-int    # integracao contra o Postgres real (precisa de `make up`)
+make lint        # golangci-lint nos dois builds
+make vuln        # govulncheck
+```
+
+### Integração contra Postgres real
+
+`make test-int` roda dois pacotes:
+
+| Pacote | O que prova |
+|---|---|
+| `test/integration/` | O que fake e `DryRun` não conseguem: migrations aplicam e revertem, `citext` faz o e-mail ignorar caixa, `NUMERIC` volta sem perder casas, `numeric[]` faz round-trip, JSONB volta como estrutura, `version`/`updated_by` incrementam, soft delete sai das leituras, escopo por loja filtra no SQL |
+| `cmd/api/` (tag `integration`) | A pilha HTTP inteira: os oito testes exigidos que passam por rota, mais a varredura de log |
+
+A infra está em `internal/testsupport/pgtest`:
+
+- Banco **separado** (`planograma_test`, ou `TEST_DB_NAME`), criado automaticamente. Nunca o de
+  desenvolvimento — os testes truncam tabelas.
+- Migrations aplicadas pelo **goose como biblioteca**, a mesma ferramenta do `make migrate`. Não há
+  parser de SQL escrito à mão: na F7 um splitter caseiro descartou dois `INSERT` em silêncio.
+- Isolamento **por truncate**, não por transação externa. O código sob teste abre transação própria
+  (o `DELETE` usa `FOR UPDATE` dentro de uma), e envolver tudo numa transação de teste trocaria
+  commit real por `SAVEPOINT` — justamente o caminho que queremos exercitar.
+- A lista de tabelas a truncar vem do `information_schema`, não de um slice escrito à mão: tabela
+  nova numa migration futura entra sozinha.
+- Sem Postgres acessível, os testes **falham** — não dão skip. Suite de integração verde sem ter
+  executado nada é o pior resultado possível.
+
+`-p 1` no `make test-int` é obrigatório: os dois pacotes compartilham o banco, e em paralelo o
+`TRUNCATE` de um apaga os dados do outro no meio do teste.
+
+### Os oito testes que o plano exige
+
+| # | Teste | Onde |
+|---|---|---|
+| 1 | Toda rota protegida sem cookie → `401`, **gerado da tabela de rotas** (29 rotas) | `cmd/api/app_integration_test.go` · `TestIntegracao_TodaRotaProtegidaSemCookieDa401` |
+| 2 | `viewer` em rota de escrita → `403`, também gerado da tabela (16 rotas) | `cmd/api/app_integration_test.go` · `TestIntegracao_ViewerEmRotaDeEscritaDa403` |
+| 3 | Recurso de loja fora do escopo → **`404`**, não `403` nem `200` | `cmd/api/app_integration_test.go` · `TestIntegracao_LojaForaDoEscopoDa404` |
+| 4 | Login com e-mail inexistente vs. senha errada → resposta e latência indistinguíveis | `internal/handler/auth_handler_test.go` · `TestLogin_RespostasIndistinguiveis` |
+| 5 | `order` fora da whitelist → `400`, e **nunca chega ao SQL** | `cmd/api/app_integration_test.go` · `TestIntegracao_OrderForaDaWhitelistDa400ENaoChegaAoSQL` |
+| 6 | Upload `.png` com conteúdo de executável → rejeitado | `internal/handler/file_handler_test.go` · `TestUpload_ExtensaoMenteSobreOConteudo400` |
+| 7 | `DELETE` de loja em uso → `409` com contagem | `cmd/api/app_integration_test.go` · `TestIntegracao_DeleteDeLojaEmUsoDa409ComContagem` |
+| 8 | Build sem `-tags dev` → `401` mesmo com `DEV_AUTO_LOGIN` preenchido | `internal/middleware/devauth_off_test.go` · `TestDevAutoLogin_SemTagNaoAutentica` |
+
+Os testes 1 e 2 são **gerados da tabela de rotas**, não escritos à mão: é o que pega a rota nova
+esquecida no grupo público. Eles se complementam — se o `mount` deixar de aplicar `requireSession`
+numa rota, o `RequirePerm` responde `401` e a varredura de `401` passa (status certo, motivo errado);
+quem pega é a de `403`, porque um `viewer` com cookie válido recebe `401` em vez de `403`. Verificado
+por mutação: introduzir o bug faz exatamente esses três subtestes falharem.
+
+### Varredura de log
+
+`TestIntegracao_LogNaoVazaSenhaTokenNemCookie` roda o fluxo que de fato carrega segredo (registro,
+login, troca de senha, requisição autenticada, login errado) e depois procura no log os valores
+**literais**: as três senhas, o token do cookie, o prefixo `$argon2id$`, o pepper e o secret de
+sessão. Depois desce em cada linha JSON e exige `[REDACTED]` em qualquer campo cujo nome contenha
+`password`, `token`, `secret`, `pepper`, `cookie`, `authorization` ou `credential`.
+
+Testar o redator isolado (o que os unitários já fazem) não prova que nenhum caminho da aplicação
+escreve o valor antes de passar por ele.
+
+### CI
+
+`.github/workflows/ci.yml`, em cinco jobs: `fmt`/`vet`/`lint`/`govulncheck` · `go test -race` ·
+integração com Postgres 16 como service container · `docker build` · build do frontend.
+
+**Sem `-tags dev`** em nenhuma etapa de build ou de teste. A única exceção é uma segunda passada de
+`golangci-lint --build-tags dev`, que é análise estática e não produz artefato — ela existe porque
+`devauth_on.go` não entra no run default, e a primeira vez que foi lintado apareceu um achado real de
+`gosec`. Ver `DECISIONS.md`, F9.
+
 ## Pré-requisitos
 
 - Go 1.26+ (`go version`)
 - Docker + Docker Compose
-- `goose` e `golangci-lint` — instale com `make tools`
+- `goose`, `golangci-lint` e `govulncheck` — instale com `make tools`
 
 ## Subir do zero
 
 ```bash
 cd backend
 make gen-secrets     # cria .env a partir do .env.example, com SESSION_SECRET e PASSWORD_PEPPER reais
-make tools           # goose, golangci-lint, air
+make tools           # goose, golangci-lint, govulncheck, air
 make up              # Postgres na 5432
 make migrate         # aplica db/migrations
 make run             # API em http://127.0.0.1:8080

@@ -18,19 +18,22 @@ DSN := postgres://$(DB_USER):$(DB_PASSWORD)@$(DB_HOST):$(DB_PORT)/$(DB_NAME)?ssl
 GOBIN          := $(shell go env GOPATH)/bin
 GOOSE          := $(GOBIN)/goose
 GOLANGCI_LINT  := $(GOBIN)/golangci-lint
+GOVULNCHECK    := $(GOBIN)/govulncheck
 MIGRATIONS_DIR := db/migrations
 COMPOSE        := docker compose
 
 .PHONY: help tools up down logs psql run build migrate migrate-down migrate-status \
-        db-reset db-seed admin create-admin reset-password test test-dev test-int lint fmt gen-secrets
+        db-reset db-seed admin create-admin reset-password test test-dev test-int lint vuln fmt \
+        gen-secrets
 
 help: ## Lista os targets
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) \
 		| awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
 
-tools: ## Instala goose, golangci-lint e air em $(GOBIN)
+tools: ## Instala goose, golangci-lint, govulncheck e air em $(GOBIN)
 	go install github.com/pressly/goose/v3/cmd/goose@latest
 	go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest
+	go install golang.org/x/vuln/cmd/govulncheck@latest
 	go install github.com/air-verse/air@latest
 
 up: ## Sobe o Postgres
@@ -93,14 +96,30 @@ test: ## Testes unitarios com detector de corrida
 test-dev: ## Testes com -tags dev, que exercitam o bypass do DEV_AUTO_LOGIN
 	go test -race -tags dev ./...
 
-test-int: ## (F9) Testes de integracao contra o Postgres real
-	go test -tags=integration ./test/integration/...
+test-int: ## Testes de integracao contra o Postgres real (precisa de `make up`)
+	@# Dois pacotes: test/integration tem os testes de banco, e cmd/api tem os de
+	@# HTTP — que moram lá porque a tabela de rotas mora lá, e varre-la de fora
+	@# exigiria reconstruir uma copia dela.
+	@#
+	@# -count=1 desliga o cache: teste que fala com banco nao pode ser considerado
+	@# valido so porque o codigo Go nao mudou.
+	@#
+	@# -p 1 serializa os pacotes. Sem isso os dois binarios de teste rodam ao mesmo
+	@# tempo contra o MESMO banco, e o TRUNCATE de um apaga os dados do outro no
+	@# meio do teste — falha intermitente e confusa, que foi o que aconteceu aqui.
+	go test -race -count=1 -p 1 -tags=integration ./test/integration/... ./cmd/api/...
 
-lint: ## golangci-lint nos dois builds (com e sem -tags dev)
+lint: ## golangci-lint nos tres builds (default, -tags dev e -tags integration)
 	$(GOLANGCI_LINT) run
 	@# O codigo atras de `-tags dev` nao entra no run default: sem esta segunda
 	@# passada, devauth_on.go nunca seria lintado.
 	$(GOLANGCI_LINT) run --build-tags dev
+	@# Mesmo motivo para os testes de integracao — e a primeira passada com esta
+	@# tag ja encontrou um achado real de govet.
+	$(GOLANGCI_LINT) run --build-tags integration
+
+vuln: ## Procura vulnerabilidade conhecida nas dependencias
+	$(GOVULNCHECK) ./...
 
 fmt: ## Formata e roda go vet
 	go fmt ./...
