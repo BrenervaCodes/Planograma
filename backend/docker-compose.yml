@@ -12,7 +12,13 @@ services:
       - ./db/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U planograma -d planograma_dev"]
-      interval: 5s
+      # interval curto porque o `make up --wait` só retorna no primeiro check que
+      # passa: com 5s, subir um banco já pronto custava 5s de espera parada.
+      interval: 1s
+      timeout: 3s
+      # start_period cobre o initdb da primeira subida (criação do volume), quando
+      # o Postgres sobe, roda db/init e reinicia. Falha aqui não gasta retry.
+      start_period: 30s
       retries: 10
 
 volumes: { pgdata: {} }

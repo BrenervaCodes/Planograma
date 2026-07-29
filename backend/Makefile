@@ -36,8 +36,12 @@ tools: ## Instala goose, golangci-lint, govulncheck e air em $(GOBIN)
 	go install golang.org/x/vuln/cmd/govulncheck@latest
 	go install github.com/air-verse/air@latest
 
-up: ## Sobe o Postgres
-	$(COMPOSE) up -d postgres
+up: ## Sobe o Postgres e **espera** ele aceitar conexao
+	@# --wait bloqueia até o healthcheck passar. Sem ele, o `up -d` retorna quando o
+	@# container *iniciou*, e o `make migrate` na linha seguinte bate no meio do
+	@# initdb: o entrypoint do Postgres sobe o servidor e reinicia, e a conexao
+	@# morre com "connection reset by peer" — erro que parece de rede e é de corrida.
+	$(COMPOSE) up -d --wait postgres
 
 down: ## Derruba o Postgres (mantem o volume)
 	$(COMPOSE) down
