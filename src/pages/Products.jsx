@@ -4,6 +4,7 @@ import { Edit2, Eye, Package, Plus, Search, Trash2, Upload } from "lucide-react"
 import { AnimatePresence, motion } from "framer-motion";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogCloseButton, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Field, FormFields } from "@/components/EntityField";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem } from "@/components/ui/select";
@@ -82,19 +83,6 @@ export default function Products() {
     setForm((current) => ({ ...current, photo: file_url }));
   };
 
-  const Field = ({ label, name, type = "text", options, half }) => (
-    <div className={half ? "col-span-1" : "col-span-2"}>
-      <Label className="text-xs font-medium text-muted-foreground">{label}</Label>
-      {options ? (
-        <Select value={form[name] || ""} onValueChange={(value) => setForm((current) => ({ ...current, [name]: value }))}>
-          <SelectContent>{options.map((option) => <SelectItem key={option} value={option}>{option}</SelectItem>)}</SelectContent>
-        </Select>
-      ) : (
-        <Input type={type} value={form[name] || ""} onChange={(event) => setForm((current) => ({ ...current, [name]: event.target.value }))} className="mt-1 h-9 text-sm" />
-      )}
-    </div>
-  );
-
   if (loading) return <Loader />;
 
   return (
@@ -165,7 +153,7 @@ export default function Products() {
         <DialogContent className="max-h-[85vh] max-w-2xl overflow-y-auto">
           <DialogCloseButton onClick={() => setDialogOpen(false)} />
           <DialogHeader><DialogTitle>{editProduct ? "Editar Produto" : "Novo Produto"}</DialogTitle></DialogHeader>
-          <div className="mt-2 grid grid-cols-2 gap-3">
+          <FormFields form={form} setForm={setForm} className="mt-2 grid grid-cols-2 gap-3">
             <Field label="Descricao" name="description" />
             <Field label="Codigo ERP" name="erp_code" half />
             <Field label="Codigo de Barras" name="barcode" half />
@@ -199,7 +187,7 @@ export default function Products() {
                 </label>
               </div>
             </div>
-          </div>
+          </FormFields>
           <div className="mt-4 flex justify-end gap-2">
             <Button variant="outline" onClick={() => setDialogOpen(false)}>Cancelar</Button>
             <Button onClick={handleSave} disabled={saving || !form.description}>{saving ? "Salvando..." : "Salvar"}</Button>

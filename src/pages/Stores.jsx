@@ -4,9 +4,8 @@ import { Edit2, MapPin, Plus, Search, Store as StoreIcon, Trash2 } from "lucide-
 import { motion } from "framer-motion";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogCloseButton, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Field, FormFields } from "@/components/EntityField";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem } from "@/components/ui/select";
 import { useToast } from "@/components/ui/use-toast";
 
 const STORE_TYPES = ["Hipermercado", "Supermercado", "Loja de Conveniencia", "Atacado", "Express", "Outro"];
@@ -72,19 +71,6 @@ export default function Stores() {
     load();
   };
 
-  const Field = ({ label, name, type = "text", options, half }) => (
-    <div className={half ? "col-span-1" : "col-span-2"}>
-      <Label className="text-xs font-medium text-muted-foreground">{label}</Label>
-      {options ? (
-        <Select value={form[name] || ""} onValueChange={(value) => setForm((current) => ({ ...current, [name]: value }))}>
-          <SelectContent>{options.map((option) => <SelectItem key={option} value={option}>{option}</SelectItem>)}</SelectContent>
-        </Select>
-      ) : (
-        <Input type={type} value={form[name] || ""} onChange={(event) => setForm((current) => ({ ...current, [name]: event.target.value }))} className="mt-1 h-9 text-sm" />
-      )}
-    </div>
-  );
-
   if (loading) return <Loader />;
 
   return (
@@ -140,7 +126,7 @@ export default function Stores() {
         <DialogContent className="max-w-lg">
           <DialogCloseButton onClick={() => setDialogOpen(false)} />
           <DialogHeader><DialogTitle>{editStore ? "Editar Loja" : "Nova Loja"}</DialogTitle></DialogHeader>
-          <div className="mt-2 grid grid-cols-2 gap-3">
+          <FormFields form={form} setForm={setForm} className="mt-2 grid grid-cols-2 gap-3">
             <Field label="Nome" name="name" />
             <Field label="Codigo ERP" name="erp_code" half />
             <Field label="Tipo" name="store_type" options={STORE_TYPES} half />
@@ -152,7 +138,7 @@ export default function Stores() {
             <Field label="Area de Vendas (m2)" name="sales_area" type="number" half />
             <Field label="Numero de Corredores" name="num_aisles" type="number" half />
             <Field label="Status" name="status" options={["Ativa", "Inativa", "Em Reforma"]} half />
-          </div>
+          </FormFields>
           <div className="mt-4 flex justify-end gap-2">
             <Button variant="outline" onClick={() => setDialogOpen(false)}>Cancelar</Button>
             <Button onClick={handleSave} disabled={saving || !form.name}>{saving ? "Salvando..." : "Salvar"}</Button>

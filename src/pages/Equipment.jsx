@@ -4,9 +4,8 @@ import { Edit2, Monitor, Plus, Ruler, Search, Trash2 } from "lucide-react";
 import { motion } from "framer-motion";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogCloseButton, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Field, FormFields } from "@/components/EntityField";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem } from "@/components/ui/select";
 import { useToast } from "@/components/ui/use-toast";
 
 const TYPES = ["Gondola", "Refrigerador", "Freezer", "Ponta de Gondola", "Ilha", "Checkstand", "Expositor"];
@@ -68,19 +67,6 @@ export default function EquipmentPage() {
     load();
   };
 
-  const Field = ({ label, name, type = "text", options, half }) => (
-    <div className={half ? "col-span-1" : "col-span-2"}>
-      <Label className="text-xs font-medium text-muted-foreground">{label}</Label>
-      {options ? (
-        <Select value={form[name] || ""} onValueChange={(value) => setForm((current) => ({ ...current, [name]: value }))}>
-          <SelectContent>{options.map((option) => <SelectItem key={option} value={option}>{option}</SelectItem>)}</SelectContent>
-        </Select>
-      ) : (
-        <Input type={type} value={form[name] || ""} onChange={(event) => setForm((current) => ({ ...current, [name]: event.target.value }))} className="mt-1 h-9 text-sm" />
-      )}
-    </div>
-  );
-
   if (loading) return <Loader />;
 
   return (
@@ -127,7 +113,7 @@ export default function EquipmentPage() {
         <DialogContent className="max-w-lg">
           <DialogCloseButton onClick={() => setDialogOpen(false)} />
           <DialogHeader><DialogTitle>{editItem ? "Editar Equipamento" : "Novo Equipamento"}</DialogTitle></DialogHeader>
-          <div className="mt-2 grid grid-cols-2 gap-3">
+          <FormFields form={form} setForm={setForm} className="mt-2 grid grid-cols-2 gap-3">
             <Field label="Nome" name="name" />
             <Field label="Tipo" name="equipment_type" options={TYPES} half />
             <Field label="Status" name="status" options={["Disponivel", "Em Uso", "Manutencao"]} half />
@@ -140,7 +126,7 @@ export default function EquipmentPage() {
             <Field label="Cor" name="color" half />
             <Field label="Corredor" name="aisle" half />
             <Field label="Posicao" name="position" half />
-          </div>
+          </FormFields>
           <div className="mt-4 flex justify-end gap-2">
             <Button variant="outline" onClick={() => setDialogOpen(false)}>Cancelar</Button>
             <Button onClick={handleSave} disabled={saving || !form.name || !form.equipment_type}>{saving ? "Salvando..." : "Salvar"}</Button>
