@@ -1,10 +1,23 @@
 name: CI
 
+# DESLIGADA por ora, a pedido: so roda quando disparada na mao (aba Actions ->
+# CI -> Run workflow). Para religar, descomente o bloco abaixo.
+#
+# Estado da unica execucao que houve (run 30480175130), para quem voltar aqui:
+#   build do frontend        passou
+#   docker build             passou
+#   integracao (postgres 16) passou
+#   fmt/vet/lint/govulncheck FALHOU no golangci-lint-action
+#
+# A falha era `golangci-lint-action@v6` nao suportar golangci-lint v2 ("you must
+# update to golangci-lint-action v7"). Ja troquei para @v7 abaixo, mas **isso nao
+# foi verificado** — a correcao so se prova religando a CI.
 on:
-  push:
-    branches: [main, "feat/**", "fix/**"]
-  pull_request:
-    branches: [main]
+  workflow_dispatch:
+# push:
+#   branches: [main, "feat/**", "fix/**"]
+# pull_request:
+#   branches: [main]
 
 # Cancela execucao antiga do mesmo branch: o resultado dela nao interessa mais.
 concurrency:
@@ -58,7 +71,7 @@ jobs:
           go mod tidy
           git diff --exit-code -- go.mod go.sum
 
-      - uses: golangci/golangci-lint-action@v6
+      - uses: golangci/golangci-lint-action@v7
         with:
           version: v2.12.2
           working-directory: backend

@@ -48,8 +48,12 @@ não estava no plano.
 `JSON.parse(planogram.layout_data)`; a API devolve **objeto**, então essa linha vira
 `planogram.layout_data` direto. A F8 não podia mexer nisso — ela proíbe tocar nas páginas de
 domínio —, então continua pendente para quem migrar essas telas. Junto com ela:
-`Equipment.jsx` manda `shelf_heights` como CSV e a API devolve array; `equipment.status` tem default
-`'Ativo'` no banco contra `"Disponivel"` no front. Ver `DECISIONS.md`.
+`Equipment.jsx` manda `shelf_heights` como CSV e a API devolve array. Ver `DECISIONS.md`.
+
+**Correção:** eu vinha listando `equipment.status` (`'Ativo'` no default do banco contra
+`"Disponivel"` no front) como um terceiro problema. **Não é.** As tabelas de domínio não têm
+`CHECK` de status, e o front sempre envia o valor — conferido na API, que devolve
+`"status": "Disponivel"` sem reclamar. O default só valeria se o campo fosse omitido.
 
 As telas de domínio continuam **100% em `localStorage`** (`src/api/base44Client.js`), intocadas — a
 F8 só acrescentou autenticação em volta delas. A migração dessas telas para a API não está no

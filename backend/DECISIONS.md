@@ -483,3 +483,21 @@ Uma linha por decisão, com o motivo. Só entra aqui o que o planejamento não e
   teste no frontend, e instalar vitest + testing-library seria arrastar dependências que ninguém
   pediu, na mesma fase em que o assunto era justamente fixar dependências. Consequência honesta: os
   três roteiros de navegador **não** viraram regressão automatizada — se o B2 voltar, nada avisa.
+
+## Correções posteriores
+
+- **`equipment.status` não é um problema de integração.** Eu listei em várias fases o default
+  `'Ativo'` do banco contra o `"Disponivel"` do frontend como pendência. Não é: as tabelas de domínio
+  **não têm `CHECK` de status**, e o front sempre envia o valor explicitamente. Conferido na API
+  rodando, que devolve `"status": "Disponivel"` sem reclamar. O default só valeria para quem omitisse
+  o campo.
+- **Decimal serializa como número JSON, não string.** `price` volta como `4.2`, não `"4.20"`. Então a
+  aritmética do frontend continua funcionando na integração — o custo é só de exibição (`4.20` vira
+  `4.2`). Isso resolve uma dúvida que eu tinha deixado aberta sobre `decimal.Decimal` no DTO.
+- **`created_date` está na whitelist de `order`**, mapeado para `created_at`. O
+  `list("-created_date", 100)` que as telas de domínio já usam funciona contra a API sem tradução.
+- **A CI rodou uma vez e foi desligada a pedido** (gatilho `workflow_dispatch` apenas). Dessa
+  execução: `docker build`, build do frontend e o job de integração com Postgres **passaram** — o
+  `docker build` era o único passo que nunca havia rodado em lugar nenhum. Falhou só o
+  `golangci-lint-action@v6`, que não suporta golangci-lint v2 e pede `@v7`. A troca para `@v7` está
+  aplicada mas **não verificada**: só se prova religando a CI.
