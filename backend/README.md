@@ -22,8 +22,15 @@ do §3 do `PLANEJAMENTO.md` — ver `DECISIONS.md`.
 | **F8** | Telas de login/registro/usuários no frontend (`src/api/http.js`, `src/auth/`, `src/pages/Login.jsx`, `Register.jsx`, `Users.jsx`), `RequireAuth`, shell com nome/e-mail/Sair; no backend, **`Retry-After` no `Access-Control-Expose-Headers`** |
 | **F9** | `internal/testsupport/pgtest` (banco de teste real, migrations pelo goose, isolamento por truncate), `test/integration/` (banco), `cmd/api/app_integration_test.go` (HTTP), os oito testes exigidos, varredura de log, `make test-int`, `make vuln`, `.github/workflows/ci.yml` |
 
-**Pendente:** nada do `PLANEJAMENTO.md`, exceto o **F0** — que nenhuma fase executou. Ver o fim
-deste arquivo.
+| **F0** | Os 4 bugs de frontend que já existiam antes do backend: B2 (foco perdido a cada tecla nos cadastros), B1 (`Label` sem import derrubando o editor), B4 (classe `group` faltando), B19 (dependências em `"latest"`) |
+
+**Pendente:** nada do `PLANEJAMENTO.md`. O F0 foi feito **por último**, fora de ordem: o plano o
+recomendava antes de tudo porque "o B2 é o padrão que você vai copiar na tela de login", e a F8 de
+fato já nasceu com o padrão certo (`src/components/FormField.jsx`) — mas as páginas de domínio
+ficaram quebradas até aqui, porque da F8 em diante as fases proibiam tocá-las.
+
+Continua fora do escopo deste planejamento: as telas de domínio gravam em `localStorage`
+(`src/api/base44Client.js`), não na API.
 
 ### O que a F8 mudou no backend
 

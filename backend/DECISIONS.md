@@ -450,3 +450,36 @@ Uma linha por decisão, com o motivo. Só entra aqui o que o planejamento não e
   grupo público quebra os testes de metadado; fazer o `mount` esquecer o `requireSession` numa rota
   **não** quebra a varredura de 401 (sem ator, o `RequirePerm` já responde 401 — status certo, motivo
   errado) e quebra a de 403. É o par que cobre o caso, e é por isso que os dois existem.
+
+## F0 (feito por último, fora de ordem)
+
+- **`~` e não `^` no B19.** O plano só diz "fixar nas versões atualmente instaladas". Caret deixa o
+  minor subir, e minor de framework já quebrou build antes; til aceita só patch. As versões saíram do
+  `package-lock.json`, então são exatamente as que já rodavam — não houve upgrade escondido junto com
+  a fixação.
+- **O risco do B19 era menor do que parece.** O `package-lock.json` já estava commitado e consistente
+  (verificado na F9: `npm ci` + build passam), e tanto a CI quanto qualquer `npm ci` liam dele. O
+  buraco era só para quem rodasse `npm install`, que re-resolve o `"latest"`.
+- **O segundo caso de `group-hover` que eu havia apontado não existia.** Reportei `Planograms.jsx:111`
+  como faltando a classe `group`; o card **já tinha**. O erro veio de eu ter usado `grep -c`, que
+  conta linhas, num CSS minificado em 2 linhas — e de um padrão de busca que não casava com o formato
+  real do Tailwind 4. Só o caso do editor era real.
+- **O B4 não era observável no ambiente de teste, e isso quase virou um falso negativo.** O Tailwind 4
+  embrulha as variantes `group-hover:` em `@media (hover: hover)`:
+  ```css
+  .group-hover\:opacity-100 { &:is(:where(.group):hover *) { @media (hover: hover) { opacity: 1 } } }
+  ```
+  O Chrome headless não reporta capacidade de hover, então a regra ficava inerte e o teste media
+  `opacity: 0` **com a correção já aplicada**. `Emulation.setEmulatedMedia` não cobre `hover`; o que
+  resolve é forçar `availableHoverTypes`/`primaryPointerType` via `--blink-settings` no launcher.
+  Antes de descobrir isso eu cheguei a concluir que o Tailwind não gerava a regra — conclusão errada,
+  pela mesma falha de `grep -c` acima.
+- **Cada bug foi verificado com prova de que o teste o detecta**, e não só de que ele passa: removendo
+  o import do `Label` de volta, a tela fica branca, o painel da prateleira não aparece e um
+  `ReferenceError` surge no console. No B2, o campo de busca da mesma página — um `<Input>` inline,
+  sem passar pelo `Field` — mantinha o foco já antes da correção, e foi o controle que isolou o
+  culpado.
+- **A verificação roda num driver CDP no scratchpad, não no repositório.** O projeto não tem runner de
+  teste no frontend, e instalar vitest + testing-library seria arrastar dependências que ninguém
+  pediu, na mesma fase em que o assunto era justamente fixar dependências. Consequência honesta: os
+  três roteiros de navegador **não** viraram regressão automatizada — se o B2 voltar, nada avisa.
