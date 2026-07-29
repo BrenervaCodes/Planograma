@@ -12,6 +12,15 @@ var (
 		http.MethodGet, http.MethodPost, http.MethodPatch, http.MethodDelete, http.MethodOptions,
 	}, ", ")
 	corsAllowedHeaders = "Content-Type, " + HeaderRequestID
+
+	// corsExposedHeaders sao os headers de RESPOSTA que o JavaScript da outra
+	// origem consegue ler. Sem estar nesta lista, o header chega no navegador e o
+	// fetch simplesmente nao o ve.
+	//
+	// Retry-After esta aqui porque nao e um header safelisted de CORS: sem
+	// expor, o 429 chega ao frontend sem o tempo de espera e a unica mensagem
+	// possivel e um "espere um pouco" vago.
+	corsExposedHeaders = strings.Join([]string{HeaderRequestID, "Retry-After"}, ", ")
 )
 
 // corsMaxAge em segundos: quanto o navegador pode cachear o preflight.
@@ -69,7 +78,7 @@ func CORS(allowedOrigins []string) func(http.Handler) http.Handler {
 				return
 			}
 
-			h.Set("Access-Control-Expose-Headers", HeaderRequestID)
+			h.Set("Access-Control-Expose-Headers", corsExposedHeaders)
 			next.ServeHTTP(w, r)
 		})
 	}

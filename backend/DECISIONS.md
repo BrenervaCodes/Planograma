@@ -357,3 +357,42 @@ Uma linha por decisão, com o motivo. Só entra aqui o que o planejamento não e
   antes de tirar comentários, então descartava o bloco que *começava* com `--` junto com o comando
   que vinha depois: dois `INSERT` desapareceram e o comando reportou sucesso. A contagem travada
   transforma essa classe de falha silenciosa em erro.
+
+## F8
+
+- **`Retry-After` no `Access-Control-Expose-Headers` (mudança no backend numa fase de frontend).**
+  A F8 pede "tratar 429 com o `Retry-After`", e isso era impossível como estava: o header saía na
+  resposta, mas `Retry-After` **não** é um header safelisted de CORS, então o `fetch` de `:5173`
+  para `:8080` não conseguia lê-lo. A mensagem possível era "muitas tentativas, espere um pouco",
+  sem número. Em `curl` o header sempre aparecia — o bug só existe no navegador, e só apareceu
+  porque a validação da fase rodou num Chrome de verdade. Um teste
+  (`TestCORS_ExpoeRetryAfter`) trava a lista.
+- **Rota `*` dentro do shell manda para `/planograms`.** O plano não fala de 404 no frontend. Um
+  caminho desconhecido cair numa página em branco é pior que cair na lista; e deixar o `*` **fora**
+  do `RequireAuth` faria um caminho errado digitado por quem não está logado vazar shell sem sessão.
+- **`AccountBox` mostra a role junto de nome e e-mail.** O L4 pede nome/e-mail. A role entrou porque
+  metade dos comportamentos desta fase (item de menu, 403 na escrita) depende dela, e sem ela na
+  tela a explicação para "por que não consigo salvar" fica invisível.
+- **O item de menu de `/users` é filtrado, mas a rota **não**.** Digitar `/users` como `viewer`
+  carrega a tela; a listagem e a criação voltam 403 do backend, e a tela mostra o erro. Esconder a
+  rota também seria fingir que o frontend é controle de acesso — o plano é explícito que não é. A
+  tela avisa a role do usuário para o 403 não parecer defeito.
+- **`Users.jsx` usa `<select>` nativo** em vez do `Select` de `components/ui/`: o stub local não
+  registra `name` nem participa do submit do formulário.
+- **Nenhuma tela de domínio foi tocada.** Nem para corrigir o `JSON.parse(layout_data)` do
+  `PlanogramEditor.jsx`, que continua errado contra a API. A F8 proíbe, e o F0 (que autorizaria) não
+  foi executado.
+- **O usuário não é cacheado em `localStorage`.** Fonte de verdade é `GET /auth/me` em cada carga.
+  Cachear criaria sessão fantasma: cookie expirado com a UI achando que continua logada.
+- **`status` com três valores em vez de booleano.** Com booleano, "ainda não sei" e "não está
+  logado" ficam indistinguíveis e a tela de login pisca em cada F5. Medido no navegador: com 700ms
+  de latência injetada, a linha do tempo é `.LS` (vazio → spinner → shell), 90 amostras de spinner
+  e **zero** com a tela de login.
+- **O redirect pós-login é declarativo, dentro do `Login.jsx`** (`if (status === "authenticated")
+  return <Navigate to={from} replace />`), não uma chamada imperativa depois do `signIn`. Com
+  navegação imperativa passam a existir duas fontes de verdade sobre "para onde ir" — o
+  `RequireAuth` e o handler do submit — e elas divergem no caso do cookie apagado.
+- **Validação da fase feita num Chrome real via CDP**, com um driver sem dependências no
+  scratchpad — não entrou no `package.json`. Comportamento de cookie, foco entre teclas, piscada de
+  tela e leitura de header por CORS não são observáveis por `curl`, e três dos achados desta fase
+  (o `Retry-After`, e dois bugs do próprio roteiro de teste) só apareceram ali.

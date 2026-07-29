@@ -7,7 +7,7 @@ Módulo Go: **`planograma/backend`**. O remote do repositório é
 `github.com/BrenervaCodes/Projeto_Planograma`, mas o path canônico foi trocado pelo fallback
 do §3 do `PLANEJAMENTO.md` — ver `DECISIONS.md`.
 
-## Estado atual: F7 concluída
+## Estado atual: F8 concluída
 
 | Fase | O que entrou |
 |---|---|
@@ -19,19 +19,37 @@ do §3 do `PLANEJAMENTO.md` — ver `DECISIONS.md`.
 | **F5** | Upload de arquivo em disco: content-type por magic bytes, `storage_key` gerada pelo servidor, checksum sha256, limite de corpo por rota, `GET` autenticado com stream, `DELETE` por dono ou admin |
 | **F6** | CRUD de `planograms` com `layout_data` em JSONB (aceita objeto e string, devolve **objeto**), `store_id`/`equipment_id` validados contra o escopo do ator, validação mínima de shape do layout, hard delete |
 | **F7** | `DEV_AUTO_LOGIN` atrás de build tag, config, ruído e teste; `db/seed/` + `make db-seed`; `Dockerfile` |
+| **F8** | Telas de login/registro/usuários no frontend (`src/api/http.js`, `src/auth/`, `src/pages/Login.jsx`, `Register.jsx`, `Users.jsx`), `RequireAuth`, shell com nome/e-mail/Sair; no backend, **`Retry-After` no `Access-Control-Expose-Headers`** |
 
-**Pendente (fases seguintes, na ordem):** F8 telas de login/registro · F9 testes de integração e CI.
+**Pendente (fases seguintes, na ordem):** F9 testes de integração e CI.
+
+### O que a F8 mudou no backend
+
+Uma linha só, e por necessidade: `Retry-After` entrou no
+`Access-Control-Expose-Headers` (`internal/middleware/cors.go`). O header já era enviado no 429,
+mas **não é safelisted de CORS** — sem expor, o `fetch` da outra origem (`:5173` contra `:8080`)
+não consegue lê-lo, e a mensagem possível no 429 era um "espere um pouco" sem número. Pego só no
+navegador: em `curl` o header sempre apareceu.
 
 `products.photo_file_id` existe no schema mas **não é gravável pela API**: o front põe a URL
 devolvida pelo upload em `products.photo`, que é o que `<img src>` consome — ligar os dois campos
 não estava no plano.
 
-⚠️ **A F8+ precisa ajustar uma linha do frontend.** `PlanogramEditor.jsx` faz
+⚠️ **Ajuste de frontend ainda pendente, e não é da F8.** `PlanogramEditor.jsx` faz
 `JSON.parse(planogram.layout_data)`; a API devolve **objeto**, então essa linha vira
-`planogram.layout_data` direto. Decisão confirmada — ver `DECISIONS.md`.
+`planogram.layout_data` direto. A F8 não podia mexer nisso — ela proíbe tocar nas páginas de
+domínio —, então continua pendente para quem migrar essas telas. Junto com ela:
+`Equipment.jsx` manda `shelf_heights` como CSV e a API devolve array; `equipment.status` tem default
+`'Ativo'` no banco contra `"Disponivel"` no front. Ver `DECISIONS.md`.
 
-O frontend continua **100% em `localStorage`** (`src/api/base44Client.js`). A migração das telas
-de domínio para a API não está no escopo deste planejamento.
+As telas de domínio continuam **100% em `localStorage`** (`src/api/base44Client.js`), intocadas — a
+F8 só acrescentou autenticação em volta delas. A migração dessas telas para a API não está no
+escopo deste planejamento.
+
+O frontend fala com a API por `src/api/http.js`, o **único** lugar que faz `fetch` para o backend:
+`credentials: "include"` (obrigatório, origens diferentes), `ApiError` com `status`/`error`/
+`details`/`request_id`/`retry_after`, `204` → `null`, e um handler global de `401` que zera o estado
+de autenticação. `VITE_API_URL` vem de `.env.local` (já no `.gitignore`).
 
 ## Pré-requisitos
 

@@ -48,6 +48,22 @@ func TestCORS_OrigemPermitida(t *testing.T) {
 	assert.Contains(t, rec.Header().Values("Vary"), "Origin")
 }
 
+// Retry-After nao e um header safelisted de CORS: se nao estiver no
+// Expose-Headers, ele chega no navegador e o fetch da outra origem nao o le. O
+// frontend perde o tempo de espera do 429 e so consegue dizer "espere um pouco".
+func TestCORS_ExpoeRetryAfter(t *testing.T) {
+	h := middleware.CORS([]string{"http://localhost:5173"})(okHandler())
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/auth/login", nil)
+	req.Header.Set("Origin", "http://localhost:5173")
+	h.ServeHTTP(rec, req)
+
+	exposed := rec.Header().Get("Access-Control-Expose-Headers")
+	assert.Contains(t, exposed, "Retry-After", "sem isto o 429 chega sem o tempo de espera")
+	assert.Contains(t, exposed, middleware.HeaderRequestID, "o request id continua legivel")
+}
+
 // Nunca `*`: com Allow-Credentials o navegador rejeita o curinga, e mesmo que
 // aceitasse seria liberar o cookie de sessao para qualquer site.
 func TestCORS_NuncaCuringa(t *testing.T) {
