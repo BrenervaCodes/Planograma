@@ -9,15 +9,15 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@vitejs/plugin-react": "latest",
-    "vite": "latest",
-    "react": "latest",
-    "react-dom": "latest",
-    "react-router-dom": "latest",
-    "lucide-react": "latest",
-    "framer-motion": "latest",
-    "tailwindcss": "latest",
-    "@tailwindcss/vite": "latest"
+    "@vitejs/plugin-react": "~6.0.3",
+    "vite": "~8.1.4",
+    "react": "~19.2.7",
+    "react-dom": "~19.2.7",
+    "react-router-dom": "~7.18.1",
+    "lucide-react": "~1.24.0",
+    "framer-motion": "~12.42.2",
+    "tailwindcss": "~4.3.2",
+    "@tailwindcss/vite": "~4.3.2"
   },
   "devDependencies": {}
 }
