@@ -1,70 +1,66 @@
-# Projeto Planograma Local
+# Projeto Planograma
 
-Aplicacao React + Vite para cadastro de lojas, equipamentos, produtos e edicao visual de planogramas.
+Cadastro de lojas, equipamentos e produtos, com edição visual de planogramas.
+
+- **Frontend:** React 19 + Vite + Tailwind 4
+- **Backend:** Go 1.26, Postgres 16, sessão opaca em banco, RBAC em código
+
+Só o Postgres roda em container. A API roda na máquina.
 
 ## Rodar localmente
 
-```powershell
-npm install
-npm run dev
+Precisa de Go 1.26+, Node 22+ e Docker Compose.
+
+```bash
+# 1. backend — em um terminal
+cd backend
+make gen-secrets     # gera .env com SESSION_SECRET e PASSWORD_PEPPER reais
+make tools           # goose, golangci-lint, govulncheck, air
+make up              # Postgres na 5432 (espera ficar pronto)
+make migrate         # aplica db/migrations
+make db-seed         # cria o admin de dev e dados de demonstração
+make run             # API em http://localhost:8080
+
+# 2. frontend — em outro terminal, na raiz do repo
+cp .env.example .env.local
+npm ci
+npm run dev          # http://localhost:5173
 ```
 
-O script `dev` usa `vite --open`, entao o navegador deve abrir automaticamente.
+`make gen-secrets` é obrigatório antes do primeiro `make run`: a config **recusa subir** com os
+valores `CHANGE_ME` do `.env.example`, e recusa segredos com menos de 32 bytes.
 
-## Preparar Git no Windows
+O login inicial sai do `make db-seed` — e-mail e senha vêm de `DEV_SEED_ADMIN_EMAIL` e
+`DEV_SEED_ADMIN_PASSWORD` no `backend/.env`. Para criar outro admin:
 
-Para conseguir comitar pelo VS Code, o Git precisa estar instalado no Windows.
-
-Baixe e instale:
-
-https://git-scm.com/download/win
-
-Depois feche e abra novamente o VS Code e o terminal. Confira:
-
-```powershell
-git --version
+```bash
+cd backend && make create-admin EMAIL=voce@empresa.com PASSWORD=senha_com_12_ou_mais
 ```
 
-## Criar o repositorio local
+## Testes
 
-Dentro desta pasta:
+```bash
+cd backend
+make test        # unitários, -race
+make test-int    # integração contra o Postgres real (precisa de `make up`)
+make lint        # golangci-lint nos três builds
+make vuln        # govulncheck
 
-```powershell
-git init
-git add .
-git commit -m "Versao inicial do projeto planograma"
-git branch -M main
+npx vite build   # na raiz: build do frontend
 ```
 
-## Enviar para o GitHub
+A CI (`.github/workflows/ci.yml`) roda tudo isso mais `docker build`.
 
-Crie um repositorio vazio no GitHub. Depois rode, trocando `SEU-USUARIO` e `SEU-REPOSITORIO`:
+## Estado atual
 
-```powershell
-git remote add origin https://github.com/SEU-USUARIO/SEU-REPOSITORIO.git
-git push -u origin main
-```
+O backend está completo para o escopo planejado: autenticação por cookie de sessão, RBAC com três
+papéis, escopo por loja, CRUD de lojas/equipamentos/produtos/planogramas, upload de arquivo com
+detecção de tipo por magic bytes, e telas de login/registro/usuários.
 
-## Criar branch de homologacao
+⚠️ **As telas de domínio (Lojas, Equipamentos, Produtos, Planogramas) ainda gravam em
+`localStorage`**, não na API — veja `src/api/base44Client.js`. O login é de verdade e passa pelo
+backend; os cadastros de domínio, não. Ligar os dois é o próximo passo, e não estava no escopo desta
+implementação.
 
-```powershell
-git checkout -b homologacao
-git push -u origin homologacao
-```
-
-Para voltar para a branch principal:
-
-```powershell
-git checkout main
-```
-
-## Comitar pelo VS Code
-
-1. Abra esta pasta no VS Code.
-2. Clique no icone Source Control na lateral esquerda.
-3. Revise os arquivos alterados.
-4. Escreva a mensagem do commit.
-5. Clique em Commit.
-6. Clique em Sync Changes ou Push para enviar ao GitHub.
-
-Se o VS Code pedir login no GitHub, entre com sua conta e autorize.
+Operação, contrato dos endpoints e decisões de projeto estão em
+[`backend/README.md`](backend/README.md) e [`backend/DECISIONS.md`](backend/DECISIONS.md).
