@@ -4,6 +4,7 @@ import { base44 } from "@/api/base44Client";
 import { ArrowLeft, BarChart3, ChevronDown, ChevronUp, Columns, Copy, Grid3X3, Layers, Minus, Package, Plus, Save, Search, Trash2, ZoomIn, ZoomOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { useToast } from "@/components/ui/use-toast";
 
 const SCALE = 3;
@@ -261,7 +262,10 @@ export default function PlanogramEditor() {
                   const shelfH = (shelf.height || DEFAULT_SHELF_HEIGHT) * SCALE;
                   const isShelfSelected = selectedShelf === shelfIdx;
                   return (
-                    <div key={shelf.id} className="relative" style={{ height: shelfH }} onClick={(event) => { if (event.target === event.currentTarget) setSelectedShelf(shelfIdx); }}>
+                    // A classe `group` e o que faz o botao de remover prateleira aparecer no
+                    // hover. Sem ela ele fica em opacity-0 para sempre: invisivel e clicavel,
+                    // dando para apagar uma prateleira sem ver o que se clicou.
+                    <div key={shelf.id} className="group relative" style={{ height: shelfH }} onClick={(event) => { if (event.target === event.currentTarget) setSelectedShelf(shelfIdx); }}>
                       <div className={`relative h-full transition-colors ${dragProduct ? "bg-blue-50/40" : ""} ${isShelfSelected ? "bg-amber-50/30" : ""}`} onDragOver={(event) => event.preventDefault()} onDrop={(event) => handleDrop(shelfIdx, event)}>
                         <div className="flex h-full items-end gap-px px-1">
                           {shelf.products.map((item, productIdx) => {
