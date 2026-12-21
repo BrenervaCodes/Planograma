@@ -7,9 +7,26 @@ import { test as base, expect } from '@playwright/test'
 //     falando com a API Go. Antes de cada teste, os dados de demonstração são
 //     recriados (POST /api/_dev/reset) e a gestora entra, como na sessão
 //     automática do modo padrão.
-const realApi = process.env.E2E_API === '1'
+export const realApi = process.env.E2E_API === '1'
 
-export const test = base.extend<{ demoSession: void }>({
+export const test = base.extend<{ nativeFullscreenOff: void; demoSession: void }>({
+  // O editor tem tela cheia própria e só pede a nativa quando
+  // document.fullscreenEnabled é verdadeiro. O Chromium headless recente concede
+  // a nativa, e com a janela em tela cheia page.setViewportSize falha
+  // ("restore it to normal state first"). Os testes usam o modo próprio do
+  // editor, como nos navegadores em que a tela cheia nativa não está disponível.
+  nativeFullscreenOff: [
+    async ({ page }, use) => {
+      await page.addInitScript(() => {
+        Object.defineProperty(Document.prototype, 'fullscreenEnabled', {
+          configurable: true,
+          get: () => false,
+        })
+      })
+      await use()
+    },
+    { auto: true },
+  ],
   demoSession: [
     async ({ page }, use) => {
       if (realApi) {

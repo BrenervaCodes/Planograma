@@ -1,4 +1,4 @@
-import { expect, test } from './support'
+import { expect, realApi, test } from './support'
 import type { Locator, Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import { PDFDocument } from 'pdf-lib'
@@ -2317,6 +2317,7 @@ test('arrasta e gerencia gôndolas e exposições no desenho em tela cheia', asy
 })
 
 test('recupera os mocks após reiniciar o worker e preserva o projeto da aba', async ({ page }) => {
+  test.skip(realApi, 'Testa a reconexão do service worker do MSW, que não existe contra a API real.')
   await page.goto('/projetos/novo')
   await page.getByLabel('Nome do projeto').fill('Projeto para retomar')
   await page.getByRole('combobox', { name: 'Categoria' }).selectOption('Refrigerantes')
