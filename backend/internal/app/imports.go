@@ -292,7 +292,7 @@ var importDecimalLiteral = regexp.MustCompile(`^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][
 // revision: aceita espaços nas pontas, notação científica e prefixos 0x, 0o e
 // 0b; vazio é 0 e o resto é NaN.
 func importJSNumber(text string) float64 {
-	text = importTrim(text)
+	text = jsTrim(text)
 	switch text {
 	case "":
 		return 0

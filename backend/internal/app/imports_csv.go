@@ -102,7 +102,7 @@ func readCSV(data []byte, options csvOptions) ([]string, []csvSample, error) {
 	}
 	addRecord := func() {
 		addCell()
-		if len(cells) > 1 || importTrim(cells[0]) != "" {
+		if len(cells) > 1 || jsTrim(cells[0]) != "" {
 			records = append(records, csvSample{Line: start, Cells: cells})
 		}
 		cells = nil
@@ -166,37 +166,16 @@ func readCSV(data []byte, options csvOptions) ([]string, []csvSample, error) {
 	header := records[0].Cells
 	columns := make([]string, len(header))
 	for i, cell := range header {
-		columns[i] = importTrim(cell)
+		columns[i] = jsTrim(cell)
 	}
 	return columns, records[1:], nil
 }
 
 func importBlankCells(cells []string) bool {
 	for _, cell := range cells {
-		if importTrim(cell) != "" {
+		if jsTrim(cell) != "" {
 			return false
 		}
 	}
 	return true
-}
-
-// importTrim é o String.prototype.trim do JavaScript. Difere de strings.TrimSpace
-// em dois pontos: remove o BOM (U+FEFF) e preserva U+0085.
-func importTrim(value string) string {
-	return strings.TrimFunc(value, importSpace)
-}
-
-func importSpace(r rune) bool {
-	switch r {
-	case '\t', '\n', '\v', '\f', '\r', ' ', 0xA0, 0x1680, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000, 0xFEFF:
-		return true
-	}
-	return r >= 0x2000 && r <= 0x200A
-}
-
-// importTextLength mede o texto como os limites de tamanho do zod (versão 4.6
-// do package-lock): em code points, não em unidades UTF-16 (o `length` do
-// JavaScript).
-func importTextLength(value string) int {
-	return utf8.RuneCountInString(value)
 }

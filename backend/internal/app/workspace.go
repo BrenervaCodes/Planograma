@@ -3,8 +3,6 @@ package app
 import (
 	"net/http"
 	"regexp"
-	"strings"
-	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
 	"gorm.io/gorm"
@@ -262,8 +260,8 @@ func (f *storeFields) valid() bool {
 		if p == nil {
 			return false
 		}
-		*p = strings.TrimSpace(*p)
-		n := utf8.RuneCountInString(*p)
+		*p = jsTrim(*p)
+		n := textLength(*p)
 		return n >= minLen && (maxLen == 0 || n <= maxLen)
 	}
 	if !text(f.Code, 1, 30) || !text(f.Name, 2, 120) || !text(f.Banner, 1, 120) ||
@@ -276,7 +274,7 @@ func (f *storeFields) valid() bool {
 	if f.SalesArea == nil || *f.SalesArea <= 0 || *f.SalesArea > 1e9 || f.Active == nil {
 		return false
 	}
-	return f.Notes != nil && utf8.RuneCountInString(*f.Notes) <= 500
+	return f.Notes != nil && textLength(*f.Notes) <= 500
 }
 
 func (a *API) createStore(w http.ResponseWriter, r *http.Request) error {

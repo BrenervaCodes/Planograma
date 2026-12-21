@@ -1,17 +1,12 @@
 package app
 
 import (
-	"errors"
 	"math"
 	"net/http"
-	"regexp"
 	"slices"
-	"strings"
 	"time"
-	"unicode/utf16"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -59,38 +54,14 @@ func (a *API) operationsRoutes() []Route {
 // aparados como String.prototype.trim() e os limites contam unidades UTF-16,
 // como String.length.
 
-// opsJSSpace diz se o caractere é removido por String.prototype.trim().
-func opsJSSpace(r rune) bool {
-	switch r {
-	case '\t', '\n', '\v', '\f', '\r', ' ', 0x00A0, 0x1680, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000, 0xFEFF:
-		return true
-	}
-	return r >= 0x2000 && r <= 0x200A
-}
-
-func opsTrim(value string) string { return strings.TrimFunc(value, opsJSSpace) }
-
-// opsLength é String.length: caracteres fora do plano básico contam dois.
-func opsLength(value string) int {
-	n := 0
-	for _, r := range value {
-		if utf16.RuneLen(r) == 2 {
-			n += 2
-		} else {
-			n++
-		}
-	}
-	return n
-}
-
 // opsText reproduz z.string().trim().min(min).max(max): apara o campo no lugar
 // e confere o tamanho.
 func opsText(value *string, minLen, maxLen int) bool {
 	if value == nil {
 		return false
 	}
-	*value = opsTrim(*value)
-	n := opsLength(*value)
+	*value = jsTrim(*value)
+	n := textLength(*value)
 	return n >= minLen && n <= maxLen
 }
 
@@ -123,26 +94,6 @@ func (d *dimensionFields) dimensions() Dimensions {
 	return Dimensions{Width: *d.Width, Height: *d.Height, Depth: *d.Depth}
 }
 
-var opsGTINPattern = regexp.MustCompile(`^\d{8}$|^\d{12,14}$`)
-
-// opsValidGTIN é o validGtin() de catalog-validation.ts: 8, 12, 13 ou 14 dígitos
-// e o dígito verificador do GS1.
-func opsValidGTIN(code string) bool {
-	if !opsGTINPattern.MatchString(code) {
-		return false
-	}
-	check := int(code[len(code)-1] - '0')
-	total := 0
-	for i, position := len(code)-2, 0; i >= 0; i, position = i-1, position+1 {
-		weight := 1
-		if position%2 == 0 {
-			weight = 3
-		}
-		total += int(code[i]-'0') * weight
-	}
-	return (10-total%10)%10 == check
-}
-
 // ---------------------------------------------------------------- apoio ao banco
 
 // opsLockByID carrega o registro da empresa com FOR UPDATE: revisão e regras de
@@ -159,14 +110,6 @@ func opsLockByID[T any](tx *gorm.DB, dest *T, companyID, id string) (found bool,
 	}
 	*dest = rows[0]
 	return true, nil
-}
-
-// opsUniqueViolation diz se err é a violação da restrição única indicada. As
-// conferências de duplicidade rodam antes da gravação; a restrição cobre a
-// corrida entre duas gravações simultâneas.
-func opsUniqueViolation(err error, constraint string) bool {
-	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == constraint
 }
 
 // opsWhereActive reproduz statusMatches(activeStatus(item)): `active`, `inactive`
@@ -409,7 +352,7 @@ func (a *API) saveCluster(w http.ResponseWriter, r *http.Request, id string) err
 			}).Error
 		}
 		if err != nil {
-			if opsUniqueViolation(err, "clusters_company_id_name_key_key") {
+			if uniqueViolation(err, "clusters_company_id_name_key_key") {
 				return duplicate
 			}
 			return internal("gravar cluster", err)
@@ -522,8 +465,8 @@ func (f *productFields) valid() bool {
 		return false
 	}
 	if ean := f.EAN.Value; ean != nil {
-		*ean = opsTrim(*ean)
-		if !opsValidGTIN(*ean) {
+		*ean = jsTrim(*ean)
+		if !validGTIN(*ean) {
 			return false
 		}
 	}
@@ -647,9 +590,9 @@ func (a *API) saveProduct(w http.ResponseWriter, r *http.Request, id string) err
 		}
 		switch {
 		case err == nil:
-		case opsUniqueViolation(err, "products_company_id_sku_key_key"):
+		case uniqueViolation(err, "products_company_id_sku_key_key"):
 			return duplicateSKU
-		case opsUniqueViolation(err, "uq_products_ean"):
+		case uniqueViolation(err, "uq_products_ean"):
 			return duplicateGTIN
 		default:
 			return internal("gravar produto", err)
@@ -813,7 +756,7 @@ func (a *API) saveFixture(w http.ResponseWriter, r *http.Request, id string) err
 			}).Error
 		}
 		if err != nil {
-			if opsUniqueViolation(err, "fixtures_company_id_code_key_key") {
+			if uniqueViolation(err, "fixtures_company_id_code_key_key") {
 				return duplicate
 			}
 			return internal("gravar equipamento", err)

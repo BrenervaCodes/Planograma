@@ -95,7 +95,7 @@ func geometryError(dims Dimensions, modules []FixtureModule, draft bool) string 
 			return "Os identificadores da geometria devem ser únicos."
 		}
 		ids[module.ID] = true
-		if name := opsTrim(module.Name); name == "" || opsLength(name) > 80 {
+		if name := jsTrim(module.Name); name == "" || jsLength(name) > 80 {
 			return "Revise o nome do módulo."
 		}
 		if !geometryMeasurement(module.X, 0, maxX) || !geometryMeasurement(module.Width, 0.01, 30000) ||
@@ -118,7 +118,7 @@ func geometryError(dims Dimensions, modules []FixtureModule, draft bool) string 
 				return "Os identificadores da geometria devem ser únicos."
 			}
 			ids[shelf.ID] = true
-			if name := opsTrim(shelf.Name); name == "" || opsLength(name) > 80 {
+			if name := jsTrim(shelf.Name); name == "" || jsLength(name) > 80 {
 				return "Revise o nome da prateleira."
 			}
 			if !geometryMeasurement(shelf.X, 0, 30000) || !geometryMeasurement(shelf.Elevation, 0, 30000) ||
@@ -229,7 +229,7 @@ func (f *geometryFields) modules() (modules []FixtureModule, ok bool) {
 	if f.Revision == nil || *f.Revision == "" || len(f.Modules) < 1 || len(f.Modules) > geometryMaxModules {
 		return nil, false
 	}
-	elementID := func(id *string) bool { return id != nil && *id != "" && opsLength(*id) <= 150 }
+	elementID := func(id *string) bool { return id != nil && *id != "" && textLength(*id) <= 150 }
 	present := func(values ...*float64) bool { return !slices.Contains(values, nil) }
 	modules = make([]FixtureModule, len(f.Modules))
 	for i, m := range f.Modules {

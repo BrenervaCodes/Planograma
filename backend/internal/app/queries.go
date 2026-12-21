@@ -141,8 +141,8 @@ func parseQueryRequest(data []byte) (queryRequest, bool) {
 			if !queryJSONString(raw, &value) {
 				return req, false
 			}
-			value = importTrim(value)
-			if n := importTextLength(value); n < 1 || n > 200 {
+			value = jsTrim(value)
+			if n := textLength(value); n < 1 || n > 200 {
 				return req, false
 			}
 			*texts[key] = value

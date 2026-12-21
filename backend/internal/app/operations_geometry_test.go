@@ -178,10 +178,11 @@ func TestGeometryFields_SchemaDaGravacao(t *testing.T) {
 }
 
 func TestValidacao_TextoGTINEInteiros(t *testing.T) {
-	assert.Equal(t, "abc", opsTrim("\u00a0\ufeff abc \u3000"))
-	assert.Equal(t, "\u0085abc", opsTrim("\u0085abc"), "NEL não é espaço para o JavaScript")
-	assert.Equal(t, 2, opsLength("😀"), "String.length conta unidades UTF-16")
-	assert.Equal(t, 5, opsLength("Cafés"))
+	assert.Equal(t, "abc", jsTrim("\u00a0\ufeff abc \u3000"))
+	assert.Equal(t, "\u0085abc", jsTrim("\u0085abc"), "NEL não é espaço para o JavaScript")
+	assert.Equal(t, 2, jsLength("😀"), "String.length conta unidades UTF-16 (motor)")
+	assert.Equal(t, 1, textLength("😀"), "o zod 4 conta code points")
+	assert.Equal(t, 5, jsLength("Cafés"))
 
 	value := "  Lager  "
 	assert.True(t, opsText(&value, 1, 5))
@@ -191,10 +192,10 @@ func TestValidacao_TextoGTINEInteiros(t *testing.T) {
 	assert.False(t, opsText(nil, 0, 120))
 
 	for _, code := range []string{"2000000001012", "96385074", "036000291452", "10012345678902"} {
-		assert.True(t, opsValidGTIN(code), code)
+		assert.True(t, validGTIN(code), code)
 	}
 	for _, code := range []string{"2000000001013", "", "1234567", "123456789", "20000000010１2", " 2000000001012"} {
-		assert.False(t, opsValidGTIN(code), code)
+		assert.False(t, validGTIN(code), code)
 	}
 
 	assert.True(t, opsSafeInt(200))

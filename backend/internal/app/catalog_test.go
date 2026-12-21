@@ -28,9 +28,10 @@ func TestDetectImageType_PelaAssinatura(t *testing.T) {
 	assert.Empty(t, detectImageType(nil))
 }
 
-func TestCatalogText_ContaComoOJavaScript(t *testing.T) {
-	assert.True(t, catalogText(strings.Repeat("😀", 60), 1, 120), "emoji ocupa duas unidades UTF-16")
-	assert.False(t, catalogText(strings.Repeat("😀", 61), 1, 120))
+func TestCatalogText_ContaComoOZod(t *testing.T) {
+	// zod 4.6 (package-lock) mede .max() em code points: um emoji conta um.
+	assert.True(t, catalogText(strings.Repeat("😀", 120), 1, 120))
+	assert.False(t, catalogText(strings.Repeat("😀", 121), 1, 120))
 	assert.True(t, catalogText(strings.Repeat("é", 120), 1, 120))
 	assert.False(t, catalogText("a\x00b", 0, 10), "o Postgres não grava o caractere nulo")
 	assert.True(t, catalogText("", 0, 10))

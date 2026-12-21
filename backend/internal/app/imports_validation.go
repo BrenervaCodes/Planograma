@@ -68,7 +68,6 @@ var (
 	importHeaderJunk    = regexp.MustCompile(`[^a-z0-9]`)
 	importDecimalComma  = regexp.MustCompile(`^\d+(?:,\d+)?$`)
 	importDecimalPoint  = regexp.MustCompile(`^\d+(?:\.\d+)?$`)
-	importGTINPattern   = regexp.MustCompile(`^\d{8}$|^\d{12,14}$`)
 	importMaxSafeNumber = float64(1<<53 - 1)
 )
 
@@ -194,24 +193,6 @@ func isJSONNull(raw json.RawMessage) bool {
 	return bytes.Equal(bytes.TrimSpace(raw), []byte("null"))
 }
 
-// importValidGTIN é o validGtin do contrato: 8 ou 12 a 14 dígitos, com o dígito
-// verificador do GS1.
-func importValidGTIN(code string) bool {
-	if !importGTINPattern.MatchString(code) {
-		return false
-	}
-	check := int(code[len(code)-1] - '0')
-	total := 0
-	for i, position := len(code)-2, 0; i >= 0; i, position = i-1, position+1 {
-		weight := 1
-		if position%2 == 0 {
-			weight = 3
-		}
-		total += int(code[i]-'0') * weight
-	}
-	return (10-total%10)%10 == check
-}
-
 // ---------------------------------------------------------------- linhas validadas
 
 // importProductFields é o ProductFields do contrato, na ordem do
@@ -303,7 +284,7 @@ func validateImportRows(in importValidationInput) []importChecked {
 		if !ok || index < 0 || index >= len(row.Cells) {
 			return "", false
 		}
-		return importTrim(row.Cells[index]), true
+		return jsTrim(row.Cells[index]), true
 	}
 
 	matchedSKUs := make([]string, len(in.rows))
@@ -535,8 +516,8 @@ func importProductSchema(c importProductCandidate) (importProductFields, []impor
 	add := func(field, message string) { issues = append(issues, importSchemaIssue{field, message}) }
 	tooBig := func(limit int) string { return fmt.Sprintf("Valor acima do limite permitido (%d).", limit) }
 	text := func(field, value, empty string, limit int) string {
-		value = importTrim(value)
-		switch n := importTextLength(value); {
+		value = jsTrim(value)
+		switch n := textLength(value); {
 		case n < 1:
 			add(field, empty)
 		case n > limit:
@@ -548,8 +529,8 @@ func importProductSchema(c importProductCandidate) (importProductFields, []impor
 	out := importProductFields{ImageID: c.imageID, Dimensions: c.dimensions, Unit: c.unit}
 	out.SKU = text("sku", c.sku, "Informe o SKU.", 40)
 	if c.ean != nil {
-		value := importTrim(*c.ean)
-		if !importValidGTIN(value) {
+		value := jsTrim(*c.ean)
+		if !validGTIN(value) {
 			add("ean", "Informe um GTIN válido, incluindo o dígito verificador.")
 		}
 		out.EAN = &value

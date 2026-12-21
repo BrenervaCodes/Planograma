@@ -110,10 +110,10 @@ func TestParseImportMapping_ComoPartialRecord(t *testing.T) {
 
 func TestImportValidGTIN_DigitoVerificador(t *testing.T) {
 	for _, code := range []string{"2000000001012", "96385074", "7891000100103", "012345678905", "00000000"} {
-		assert.True(t, importValidGTIN(code), code)
+		assert.True(t, validGTIN(code), code)
 	}
 	for _, code := range []string{"2000000001013", "123", "1234567890", "789100010010a", "", " 96385074"} {
-		assert.False(t, importValidGTIN(code), code)
+		assert.False(t, validGTIN(code), code)
 	}
 }
 

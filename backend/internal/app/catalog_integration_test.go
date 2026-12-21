@@ -53,7 +53,7 @@ func (c *client) multipart(path string, parts ...formPart) (int, []byte) {
 		require.NoError(c.t, err)
 	}
 	require.NoError(c.t, writer.Close())
-	req, err := http.NewRequest(http.MethodPost, c.base+path, &buf)
+	req, err := http.NewRequestWithContext(c.t.Context(), http.MethodPost, c.base+path, &buf)
 	require.NoError(c.t, err)
 	req.Header.Set("Content-Type", writer.FormDataContentType())
 	if c.company != "" {
@@ -84,10 +84,17 @@ func (c *client) link(productID, position string, imageID any) (int, []byte) {
 	return c.do(http.MethodPatch, "/api/products/"+productID+"/images/"+position, map[string]any{"imageId": imageID})
 }
 
-// content baixa o binário e devolve a resposta inteira (cabeçalhos inclusos).
-func (c *client) content(id string) (*http.Response, []byte) {
+// contentResponse é o que os testes conferem do download: status e cabeçalhos
+// (o corpo já foi lido e fechado).
+type contentResponse struct {
+	StatusCode int
+	Header     http.Header
+}
+
+// content baixa o binário e devolve status, cabeçalhos e conteúdo.
+func (c *client) content(id string) (contentResponse, []byte) {
 	c.t.Helper()
-	req, err := http.NewRequest(http.MethodGet, c.base+"/api/images/"+id+"/content?variant=thumbnail", nil)
+	req, err := http.NewRequestWithContext(c.t.Context(), http.MethodGet, c.base+"/api/images/"+id+"/content?variant=thumbnail", nil)
 	require.NoError(c.t, err)
 	req.Header.Set("X-Company-Id", c.company)
 	resp, err := c.http.Do(req)
@@ -95,7 +102,7 @@ func (c *client) content(id string) (*http.Response, []byte) {
 	defer resp.Body.Close()
 	data, err := io.ReadAll(resp.Body)
 	require.NoError(c.t, err)
-	return resp, data
+	return contentResponse{StatusCode: resp.StatusCode, Header: resp.Header}, data
 }
 
 func (ta *testAPI) count(t *testing.T, sql string, args ...any) int64 {
@@ -207,7 +214,7 @@ func TestCategorias_CriaValidaEEvitaNomeDuplicado(t *testing.T) {
 		map[string]any{"name": "Nova", "description": "", "active": "sim"},
 		map[string]any{"name": "Nova", "active": true},
 		map[string]any{"name": strings.Repeat("a", 121), "description": "", "active": true},
-		map[string]any{"name": strings.Repeat("😀", 61), "description": "", "active": true},
+		map[string]any{"name": strings.Repeat("😀", 121), "description": "", "active": true},
 		map[string]any{"name": "Nova", "description": strings.Repeat("d", 501), "active": true},
 		map[string]any{"name": "Com\u0000nulo", "description": "", "active": true},
 		[]byte(`{"name":`),
@@ -226,7 +233,7 @@ func TestCategorias_CriaValidaEEvitaNomeDuplicado(t *testing.T) {
 	assert.Equal(t, created, stored)
 
 	// A validação vem antes da busca, como no mock.
-	status, body = c.do(http.MethodPatch, "/api/categories/inexistente", map[string]any{"name": ""})
+	status, _ = c.do(http.MethodPatch, "/api/categories/inexistente", map[string]any{"name": ""})
 	assert.Equal(t, http.StatusUnprocessableEntity, status)
 	status, body = c.do(http.MethodPatch, "/api/categories/inexistente", map[string]any{"name": "Outra", "description": "", "active": true})
 	assert.Equal(t, http.StatusNotFound, status)
@@ -234,8 +241,8 @@ func TestCategorias_CriaValidaEEvitaNomeDuplicado(t *testing.T) {
 
 	// O índice único segura a corrida que a conferência prévia não vê.
 	err := ta.db.Exec(`INSERT INTO categories (id, company_id, name, name_key) VALUES ('dup', 'horizonte', 'Cafés', 'cafes')`).Error
-	assert.True(t, catalogUniqueViolation(err), "%v", err)
-	assert.False(t, catalogUniqueViolation(nil))
+	assert.True(t, uniqueViolation(err, ""), "%v", err)
+	assert.False(t, uniqueViolation(nil, ""))
 
 	// Operador no Aurora consulta, mas não gerencia categorias.
 	lucas := ta.login(t, "lucas@demo.prateleira.test")

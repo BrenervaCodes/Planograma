@@ -1,7 +1,6 @@
 package app
 
 import (
-	"errors"
 	"net/http"
 	"sort"
 	"strings"
@@ -244,7 +243,7 @@ func (a *API) saveCategory(w http.ResponseWriter, r *http.Request, id string) er
 		saved = items[0]
 		return nil
 	})
-	if catalogUniqueViolation(err) {
+	if uniqueViolation(err, "") {
 		// Duas gravações simultâneas com o mesmo nome: a segunda esbarra no
 		// índice único de name_key.
 		return errDuplicateCategory().WithCause(err)
@@ -323,20 +322,6 @@ func catalogText(value string, minLen, maxLen int) bool {
 	if strings.ContainsRune(value, 0) {
 		return false
 	}
-	units := 0
-	for _, r := range value {
-		if r > 0xFFFF {
-			units += 2
-		} else {
-			units++
-		}
-	}
-	return units >= minLen && units <= maxLen
-}
-
-// catalogUniqueViolation diz se o erro veio de um índice único do Postgres
-// (SQLSTATE 23505). Usa a interface do erro do driver para não depender dele.
-func catalogUniqueViolation(err error) bool {
-	var state interface{ SQLState() string }
-	return err != nil && errors.As(err, &state) && state.SQLState() == "23505"
+	n := textLength(value)
+	return n >= minLen && n <= maxLen
 }
