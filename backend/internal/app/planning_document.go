@@ -140,9 +140,9 @@ func draftCloneModules(modules []FixtureModule) []FixtureModule {
 
 // ---------------------------------------------------------------- leitura de campos
 
-// planningKey é o `key` do schema: texto de 1 a 150 unidades, sem aparar.
+// planningKey é o `key` do schema: texto de 1 a 150 caracteres, sem aparar.
 func planningKey(p *string) (string, bool) {
-	if p == nil || draftTextLen(*p) < 1 || draftTextLen(*p) > 150 {
+	if p == nil || textLength(*p) < 1 || textLength(*p) > 150 {
 		return "", false
 	}
 	return *p, true
@@ -153,8 +153,8 @@ func planningText(p *string, minLen, maxLen int) (string, bool) {
 	if p == nil {
 		return "", false
 	}
-	value := draftTrim(*p)
-	n := draftTextLen(value)
+	value := jsTrim(*p)
+	n := textLength(value)
 	return value, n >= minLen && n <= maxLen
 }
 
@@ -219,7 +219,7 @@ func planningDate(p *string) (string, bool) {
 // que vem na query: aparado, vazio vale 0, aceita decimal, expoente, 0x/0o/0b e
 // Infinity; o resto vira NaN.
 func planningJSNumber(text string) float64 {
-	s := draftTrim(text)
+	s := jsTrim(text)
 	if s == "" {
 		return 0
 	}
@@ -334,7 +334,7 @@ func (b *projectBody) parse(update bool) (projectFields, bool) {
 		return projectFields{}, false
 	}
 	for _, owner := range *b.Owners {
-		if n := draftTextLen(owner); n < 1 || n > 120 {
+		if n := textLength(owner); n < 1 || n > 120 {
 			return projectFields{}, false
 		}
 	}

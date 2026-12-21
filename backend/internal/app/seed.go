@@ -110,7 +110,7 @@ func demoGTIN(index int) string {
 // (src/engine/fixture-geometry.ts): um módulo do tamanho do equipamento e
 // prateleiras distribuídas por igual.
 func DefaultModules(id string, dims Dimensions, shelfCount int) []FixtureModule {
-	limit := func(mm float64) int64 { return int64(math.Floor(mm*100 + 1e-7)) }
+	limit := func(mm float64) int64 { return int64(geometryLimitTicks(mm)) }
 	mm := func(ticks float64) float64 { return ticks / 100 }
 	heightTicks, widthTicks, depthTicks := limit(dims.Height), limit(dims.Width), limit(dims.Depth)
 	count := int64(shelfCount)

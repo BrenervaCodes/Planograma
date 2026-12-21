@@ -97,7 +97,7 @@ func TestDraftGeometryIssue_MensagensDoMotor(t *testing.T) {
 	valid := []FixtureModule{draftTestModule("m1", 0, draftTestShelf("p1", 300)), draftTestModule("m2", 1000)}
 	assert.Empty(t, draftGeometryIssue(dims, valid))
 	assert.Empty(t, draftGeometryIssue(dims, nil), "o rascunho aceita a estrutura sem gôndolas")
-	assert.Equal(t, "O equipamento deve ter entre 1 e 30 módulos.", planogramGeometryIssue(dims, nil, false))
+	assert.Equal(t, "O equipamento deve ter entre 1 e 30 módulos.", geometryError(dims, nil, false))
 
 	assert.Equal(t, "Revise as dimensões do planograma. Use até duas casas decimais.",
 		draftGeometryIssue(Dimensions{Width: 2000.001, Height: 1800, Depth: 450}, valid))
@@ -140,27 +140,27 @@ func TestDraftBounds_41GondolasSemTetoDeLargura(t *testing.T) {
 	bounds := draftBounds(modules)
 	assert.Equal(t, Dimensions{Width: 53300, Height: 1800, Depth: 450}, bounds)
 	assert.Empty(t, draftGeometryIssue(bounds, modules))
-	assert.Contains(t, planogramGeometryIssue(bounds, modules, false), "entre 1 e 30 módulos")
+	assert.Contains(t, geometryError(bounds, modules, false), "entre 1 e 30 módulos")
 	assert.Equal(t, defaultDraftDimensions, draftBounds(nil))
 }
 
 func TestDraftRound_IgualAoMathRound(t *testing.T) {
 	for input, want := range map[float64]float64{2.5: 3, -2.5: -2, -0.5: 0, 0.49999999999999994: 0} {
-		assert.Equal(t, want, draftRound(input), "Math.round(%v)", input)
+		assert.Equal(t, want, geometryRound(input), "Math.round(%v)", input)
 	}
-	assert.True(t, math.IsNaN(draftRound(math.NaN())))
+	assert.True(t, math.IsNaN(geometryRound(math.NaN())))
 	// Em float64, 1.005 * 100 = 100.49999999999999 e 30.29 * 100 = 3028.9999999999995,
 	// como no JavaScript (constantes Go seriam exatas; aqui a conta é em tempo de execução).
 	for mm, want := range map[float64]float64{1.005: 100, 30.29: 3029, 30.2: 3020, 0.1: 10} {
-		assert.Equal(t, want, draftTicks(mm), "ticks(%v)", mm)
+		assert.Equal(t, want, geometryTicks(mm), "ticks(%v)", mm)
 	}
 }
 
 func TestDraftText_TrimELengthDoJavaScript(t *testing.T) {
-	assert.Equal(t, "Prateleira", draftTrim("\uFEFF\u00A0 Prateleira\t\n"))
-	assert.Equal(t, "\u0085x", draftTrim("\u0085x"), "U+0085 não é espaço no JavaScript")
-	assert.Equal(t, 2, draftTextLen("😀"))
-	assert.Equal(t, 5, draftTextLen("Cafés"))
+	assert.Equal(t, "Prateleira", jsTrim("\uFEFF\u00A0 Prateleira\t\n"))
+	assert.Equal(t, "\u0085x", jsTrim("\u0085x"), "U+0085 não é espaço no JavaScript")
+	assert.Equal(t, 1, textLength("😀"), "o zod 4 conta code points")
+	assert.Equal(t, 5, textLength("Cafés"))
 }
 
 func TestPlanningJSNumber_ComoNumberDoJavaScript(t *testing.T) {
