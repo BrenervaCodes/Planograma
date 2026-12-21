@@ -8,7 +8,7 @@ O repositório é [BrenervaCodes/Planograma](https://github.com/BrenervaCodes/Pl
 
 Abra a raiz no VS Code com `code .`. O painel **Controle do Código-Fonte** usa o Git da máquina e o remoto `origin`; a branch local `main` acompanha `origin/main`. A configuração do workspace habilita a detecção do repositório sem fixar o caminho do Git de outro computador. As extensões oficiais do GitHub estão nas recomendações do workspace.
 
-Nesta cópia local, o repositório `BrenervaCodes/Projeto_Planograma` permanece cadastrado como `projeto-anterior`. Os novos envios da `main` usam `origin`, no repositório `Planograma`.
+O único remoto desta cópia local é `origin`, no repositório `Planograma`. A branch `homologacao` foi criada a partir da `main` atual e acompanha `origin/homologacao`. Use `git switch main` e `git switch homologacao` para alternar entre elas no terminal, ou selecione a branch pela barra de status do VS Code.
 
 O backend preservado ainda precisa ser integrado aos contratos deste frontend. A configuração de desenvolvimento usa os mocks descritos abaixo. O workflow existente continua com acionamento manual.
 

@@ -1,9 +1,15 @@
 # Decisões técnicas
 
+## Conexão única e branch de homologação
+
+- Por solicitação do usuário, o remoto `projeto-anterior` foi removido desta cópia local. Apenas `origin`, em `BrenervaCodes/Planograma`, permanece configurado. O repositório anterior no GitHub não foi alterado.
+- A branch `homologacao` do Planograma parte da `main` atual e acompanha `origin/homologacao`. A antiga branch local pertencia ao repositório anterior e teve seu histórico guardado em `tmp/antes-de-remover-remoto-antigo.bundle`, validado antes da atualização.
+- O ajuste não altera a aplicação, as três pastas preservadas ou o workflow manual. A documentação e os vínculos Git foram conferidos; as verificações funcionais da revisão `44eaeff` continuam aplicáveis ao código inalterado.
+
 ## Novo repositório Planograma
 
 - O destino principal passa a ser `BrenervaCodes/Planograma`, em `origin`, por solicitação do usuário. A `main` contém o frontend React e TypeScript já validado, as três pastas preservadas e o histórico existente.
-- O remoto anterior foi renomeado localmente para `projeto-anterior`, preservando a referência e o vínculo da branch `homologacao`. Esta troca não modifica o conteúdo publicado no repositório anterior.
+- Na migração inicial, o remoto anterior foi renomeado localmente para `projeto-anterior`, preservando a referência e o vínculo da branch antiga `homologacao`. Essa conexão foi removida posteriormente, conforme a decisão acima. O conteúdo publicado no repositório anterior foi mantido.
 - A troca altera apenas os remotos, o vínculo da `main` e a documentação. O backend, o workflow manual e o comportamento do frontend permanecem iguais à revisão `44eaeff`.
 
 ## Substituição do frontend no GitHub

@@ -2,14 +2,14 @@
 
 ## Conexão com GitHub e VS Code
 
-- O destino atual é `https://github.com/BrenervaCodes/Planograma.git`, cadastrado como `origin`; `main` acompanha `origin/main` e preserva o histórico existente. O destino anterior `BrenervaCodes/Projeto_Planograma` permanece cadastrado localmente como `projeto-anterior`.
+- O único remoto é `origin`, em `https://github.com/BrenervaCodes/Planograma.git`; `main` acompanha `origin/main` e `homologacao` acompanha `origin/homologacao`. A conexão com o repositório anterior foi removida.
 - Frontend anterior substituído pela versão React e TypeScript do workspace. `backend/`, `docs/superpowers/plans/` e `.github/workflows/` preservados a partir da revisão `b91f3a7d461a8db3103db97d26c6d4d2d36b8572`.
 - VS Code configurado para detectar o Git instalado e o repositório. Extensões oficiais do GitHub recomendadas no workspace. O workflow preservado continua com execução manual.
 - A integração real com o backend preservado permanece pendente. Esta entrega não altera contratos nem o comportamento da aplicação.
 - ESLint, TypeScript, 59 testes Vitest e build de produção passaram. Os 65 arquivos JavaScript distribuídos não contêm os marcadores de fixtures conferidos. O Node 26 emitiu avisos sobre `localStorage` nos testes e o Rollup emitiu avisos de comentários de dependências; os comandos terminaram com sucesso.
 - Os 42 cenários Playwright passaram, incluindo as verificações de largura em 390 × 844. A captura do editor revisada mostra os controles contidos na largura da página e foco visível. A execução precisou ocorrer fora do isolamento para iniciar o servidor local e o navegador.
 - O VS Code reconheceu o workspace, a branch `main`, `origin/main` e o histórico no painel de código-fonte. A cópia de segurança do histórico anterior foi validada com `git bundle verify`.
-- A troca para `BrenervaCodes/Planograma` altera somente o destino Git e a documentação. O código da aplicação e as três pastas preservadas continuam iguais ao commit validado `44eaeff`. A branch local `homologacao` mantém seu vínculo com o repositório anterior. Uma cópia adicional das referências anteriores à troca está em `tmp/antes-da-troca-para-planograma.bundle`.
+- Os ajustes de repositório alteram somente o destino Git, as branches e a documentação. O código da aplicação e as três pastas preservadas continuam iguais ao commit validado `44eaeff`. A `homologacao` foi recriada a partir da `main` atual; o histórico da antiga branch está preservado na cópia validada `tmp/antes-de-remover-remoto-antigo.bundle`.
 
 ## Escopo atual
 
