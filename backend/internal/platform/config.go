@@ -54,12 +54,11 @@ type Config struct {
 
 	RateLimitAuth   RateLimit
 	RateLimitGlobal RateLimit
-
-	AllowOpenRegistration bool
-
-	DevAutoLogin         string
-	DevSeedAdminEmail    string
-	DevSeedAdminPassword string
+	// DevReset habilita POST /api/_dev/reset (build -tags dev): recria os dados
+	// de demonstração. Os testes e2e contra a API real dependem dela.
+	DevReset bool
+	// ImportDelay é a espera entre agendar e gravar uma importação de CSV.
+	ImportDelay time.Duration
 }
 
 // DBConfig agrupa conexao e pool do Postgres.
@@ -149,11 +148,8 @@ func LoadConfig(getenv Getenv) (Config, error) {
 		RateLimitAuth:   l.rateLimit("RATE_LIMIT_AUTH", RateLimit{Count: 20, Window: 15 * time.Minute}),
 		RateLimitGlobal: l.rateLimit("RATE_LIMIT_GLOBAL", RateLimit{Count: 600, Window: time.Minute}),
 
-		AllowOpenRegistration: l.boolean("ALLOW_OPEN_REGISTRATION", true),
-
-		DevAutoLogin:         strings.TrimSpace(l.str("DEV_AUTO_LOGIN", "")),
-		DevSeedAdminEmail:    l.str("DEV_SEED_ADMIN_EMAIL", "dev@planograma.local"),
-		DevSeedAdminPassword: l.str("DEV_SEED_ADMIN_PASSWORD", ""),
+		DevReset:    l.boolean("DEV_RESET", false),
+		ImportDelay: l.duration("IMPORT_DELAY", 900*time.Millisecond),
 	}
 
 	if cfg.SessionAbsoluteTTL > 0 && cfg.SessionTTL > cfg.SessionAbsoluteTTL {
@@ -186,7 +182,7 @@ func LoadConfig(getenv Getenv) (Config, error) {
 		l.fail("PUBLIC_BASE_URL=%q precisa comecar com http:// ou https://", cfg.PublicBaseURL)
 	}
 
-	cfg.checkDevAutoLogin(l)
+	cfg.checkDevReset(l)
 	cfg.checkProduction(l)
 
 	if len(l.problems) > 0 {
@@ -195,18 +191,16 @@ func LoadConfig(getenv Getenv) (Config, error) {
 	return cfg, nil
 }
 
-// checkDevAutoLogin e a trava 2 do §F7: com o bypass pedido, o bind tem que ser
-// loopback.
-//
-// Vale mesmo em build sem `-tags dev`, onde a variavel e inerte: se ela aparece no
-// ambiente de um binario de producao, isso e configuracao errada e o lugar de
-// descobrir e o boot — nao um incidente.
-func (c Config) checkDevAutoLogin(l *loader) {
-	if c.DevAutoLogin == "" {
+// checkDevReset: a rota que apaga e recria os dados só pode existir com a API
+// presa ao loopback. Vale mesmo em build sem `-tags dev`, onde a variável é
+// inerte: se ela aparece no ambiente de um binário de produção, é configuração
+// errada, e o lugar de descobrir é o boot.
+func (c Config) checkDevReset(l *loader) {
+	if !c.DevReset {
 		return
 	}
 	if !isLoopback(c.HTTPHost) {
-		l.fail("DEV_AUTO_LOGIN exige HTTP_HOST em loopback (127.0.0.1, ::1 ou localhost); recebido %q",
+		l.fail("DEV_RESET exige HTTP_HOST em loopback (127.0.0.1, ::1 ou localhost); recebido %q",
 			c.HTTPHost)
 	}
 }
@@ -245,8 +239,8 @@ func (c Config) checkProduction(l *loader) {
 	if c.LogFormat != "json" {
 		l.fail("ENV=production exige LOG_FORMAT=json (recebido %q)", c.LogFormat)
 	}
-	if c.DevAutoLogin != "" {
-		l.fail("ENV=production exige DEV_AUTO_LOGIN vazio (recebido %q)", c.DevAutoLogin)
+	if c.DevReset {
+		l.fail("ENV=production exige DEV_RESET=false")
 	}
 	if strings.HasPrefix(c.PublicBaseURL, "http://") {
 		l.fail("ENV=production exige PUBLIC_BASE_URL em https (recebido %q)", c.PublicBaseURL)

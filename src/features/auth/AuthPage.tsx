@@ -174,7 +174,9 @@ export function LoginPage() {
             </>
           )}
         </Button>
-        {mocksEnabled && (
+        {/* Em desenvolvimento as contas de demonstração existem nos mocks e no
+            seed da API (backend/internal/app/seed.go). */}
+        {import.meta.env.DEV && (
           <Button
             onClick={async () => {
               const { demoUser, demoPassword } = await import('../../mocks/data')

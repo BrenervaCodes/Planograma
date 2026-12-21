@@ -10,30 +10,50 @@ import (
 	"planograma/backend/internal/domain/derr"
 )
 
-// Codigos de erro expostos no campo `error` da resposta. O cliente decide
-// comportamento por este codigo, nunca pela mensagem.
+// Códigos padrão por tipo de erro. Seguem o contrato do frontend
+// (docs/API_CONTRACTS.md): maiúsculas, estáveis, e o cliente lê `error.code`.
+// Um erro de domínio pode trocar o código pelo seu próprio (ver PublicError e
+// derr.Error.Code).
 const (
-	CodeValidation      = "validation_error"
-	CodeUnauthorized    = "unauthorized"
-	CodeForbidden       = "forbidden"
-	CodeNotFound        = "not_found"
-	CodeConflict        = "conflict"
-	CodeUnprocessable   = "unprocessable_entity"
-	CodeTooManyReqs     = "too_many_requests"
-	CodePayloadTooLarge = "payload_too_large"
-	CodeServerError     = "server_error"
-	CodeInternalDetail  = "erro interno"
+	CodeValidation      = "VALIDATION_ERROR"
+	CodeUnauthorized    = "UNAUTHENTICATED"
+	CodeForbidden       = "FORBIDDEN"
+	CodeNotFound        = "NOT_FOUND"
+	CodeConflict        = "CONFLICT"
+	CodeUnprocessable   = "UNPROCESSABLE"
+	CodeTooManyReqs     = "RATE_LIMITED"
+	CodePayloadTooLarge = "PAYLOAD_TOO_LARGE"
+	CodeServerError     = "INTERNAL_ERROR"
+
+	// MessageInternal é a única mensagem de um 5xx: o detalhe fica no log.
+	MessageInternal = "O serviço não conseguiu concluir a solicitação. Tente novamente."
 )
 
-// ErrorBody e o corpo de toda resposta de erro da API.
+// ErrorBody é o envelope de erro: `{ "error": { "code", "message" } }`.
 type ErrorBody struct {
-	Error     string        `json:"error"`
+	Error ErrorPayload `json:"error"`
+}
+
+// ErrorPayload é o conteúdo do envelope. `requestId` e `details` são extras
+// opcionais que o frontend ignora, úteis para suporte e para os testes.
+type ErrorPayload struct {
+	Code      string        `json:"code"`
 	Message   string        `json:"message"`
-	RequestID string        `json:"request_id,omitempty"`
+	RequestID string        `json:"requestId,omitempty"`
 	Details   []derr.Detail `json:"details,omitempty"`
 }
 
-// WriteJSON serializa payload como JSON com o status dado. status 204 nao leva
+// PublicError é um erro que já sabe o status, o código e a mensagem que o
+// cliente deve ver. Os handlers da API (internal/app) usam este caminho; o
+// derr continua servindo os middlewares de infraestrutura.
+type PublicError interface {
+	error
+	HTTPStatus() int
+	ErrorCode() string
+	PublicMessage() string
+}
+
+// WriteJSON serializa payload com o status dado. 204 (ou payload nil) não tem
 // corpo.
 func WriteJSON(w http.ResponseWriter, r *http.Request, status int, payload any) {
 	if status == http.StatusNoContent || payload == nil {
@@ -45,30 +65,13 @@ func WriteJSON(w http.ResponseWriter, r *http.Request, status int, payload any) 
 	w.WriteHeader(status)
 
 	if err := json.NewEncoder(w).Encode(payload); err != nil {
-		// O status ja foi enviado; nao ha como corrigir a resposta. Registra
-		// para nao virar um 200 truncado silencioso.
 		zerolog.Ctx(r.Context()).Error().Err(err).Msg("falha ao serializar resposta json")
 	}
 }
 
-// WriteError e o *unico* ponto de traducao de erro de dominio para HTTP.
-//
-//	derr.Validation      -> 400 validation_error
-//	derr.Unauthenticated -> 401 unauthorized
-//	derr.Forbidden       -> 403 forbidden
-//	derr.NotFound        -> 404 not_found
-//	derr.Conflict        -> 409 conflict
-//	derr.Unprocessable   -> 422 unprocessable_entity
-//	derr.TooManyRequests -> 429 too_many_requests
-//	derr.PayloadTooLarge -> 413 payload_too_large
-//	qualquer outro       -> 500 server_error
-//
-// O campo derr.Error.Code, quando preenchido, substitui o codigo padrao (por
-// exemplo `invalid_credentials` no 401 de login). O status continua vindo do
-// Kind, e o override e ignorado em 5xx.
-//
-// O 500 nunca vaza detalhe interno: a causa vai para o log, correlacionada pelo
-// request_id que tambem volta no corpo.
+// WriteError traduz err para o envelope de erro. 5xx nunca expõe a causa:
+// o cliente recebe MessageInternal, e o erro completo vai para o log com o
+// request_id.
 func WriteError(w http.ResponseWriter, r *http.Request, err error) {
 	ctx := r.Context()
 	requestID := RequestID(ctx)
@@ -82,20 +85,29 @@ func WriteError(w http.ResponseWriter, r *http.Request, err error) {
 		log.Debug().Err(err).Int("status", status).Msg("erro de cliente na requisicao")
 	}
 
-	WriteJSON(w, r, status, ErrorBody{
-		Error:     code,
+	WriteJSON(w, r, status, ErrorBody{Error: ErrorPayload{
+		Code:      code,
 		Message:   message,
 		RequestID: requestID,
 		Details:   details,
-	})
+	}})
 }
 
 // classify traduz o erro sem nunca inspecionar err.Error() como string.
 func classify(err error) (status int, code, message string, details []derr.Detail) {
+	var public PublicError
+	if errors.As(err, &public) {
+		status = public.HTTPStatus()
+		if status >= http.StatusInternalServerError {
+			return status, CodeServerError, MessageInternal, nil
+		}
+		return status, public.ErrorCode(), public.PublicMessage(), nil
+	}
+
 	status, code, message, details = classifyKind(err)
 
-	// O codigo especifico do dominio (ex.: invalid_credentials) sobrescreve o
-	// padrao do Kind, mas nunca em 5xx: um 500 nao descreve o que aconteceu.
+	// O código específico do domínio sobrescreve o padrão do Kind, mas nunca em
+	// 5xx: um 500 não descreve o que aconteceu.
 	if status < http.StatusInternalServerError {
 		var de *derr.Error
 		if errors.As(err, &de) && de.Code != "" {
@@ -108,7 +120,7 @@ func classify(err error) (status int, code, message string, details []derr.Detai
 func classifyKind(err error) (status int, code, message string, details []derr.Detail) {
 	var de *derr.Error
 	if !errors.As(err, &de) {
-		return http.StatusInternalServerError, CodeServerError, CodeInternalDetail, nil
+		return http.StatusInternalServerError, CodeServerError, MessageInternal, nil
 	}
 
 	switch de.Kind {
@@ -129,8 +141,8 @@ func classifyKind(err error) (status int, code, message string, details []derr.D
 	case derr.KindPayloadTooLarge:
 		return http.StatusRequestEntityTooLarge, CodePayloadTooLarge, de.Msg, de.Details
 	case derr.KindInternal:
-		return http.StatusInternalServerError, CodeServerError, CodeInternalDetail, nil
+		return http.StatusInternalServerError, CodeServerError, MessageInternal, nil
 	default:
-		return http.StatusInternalServerError, CodeServerError, CodeInternalDetail, nil
+		return http.StatusInternalServerError, CodeServerError, MessageInternal, nil
 	}
 }

@@ -36,7 +36,7 @@ func TestLoadConfig_DefaultsDeDesenvolvimento(t *testing.T) {
 	assert.Equal(t, 720*time.Hour, cfg.SessionAbsoluteTTL)
 	assert.Equal(t, int64(1<<20), cfg.MaxJSONBodyBytes)
 	assert.Equal(t, int64(5<<20), cfg.MaxUploadBytes)
-	assert.True(t, cfg.AllowOpenRegistration)
+	assert.False(t, cfg.DevReset)
 	assert.Equal(t, platform.RateLimit{Count: 20, Window: 15 * time.Minute}, cfg.RateLimitAuth)
 	assert.Equal(t, platform.RateLimit{Count: 600, Window: time.Minute}, cfg.RateLimitGlobal)
 	assert.Equal(t, 25, cfg.DB.MaxOpenConns)
@@ -109,7 +109,7 @@ func TestLoadConfig_ProducaoExigeTravas(t *testing.T) {
 	env["COOKIE_SECURE"] = "false"
 	env["DB_SSL_MODE"] = "disable"
 	env["LOG_FORMAT"] = "console"
-	env["DEV_AUTO_LOGIN"] = "dev@planograma.local"
+	env["DEV_RESET"] = "true"
 
 	_, err := platform.LoadConfig(getenvFrom(env))
 	require.Error(t, err)
@@ -121,7 +121,7 @@ func TestLoadConfig_ProducaoExigeTravas(t *testing.T) {
 	assert.Contains(t, joined, "COOKIE_SECURE=true")
 	assert.Contains(t, joined, "DB_SSL_MODE")
 	assert.Contains(t, joined, "LOG_FORMAT=json")
-	assert.Contains(t, joined, "DEV_AUTO_LOGIN vazio")
+	assert.Contains(t, joined, "DEV_RESET=false")
 }
 
 func TestLoadConfig_ProducaoBemConfigurada(t *testing.T) {
@@ -130,7 +130,7 @@ func TestLoadConfig_ProducaoBemConfigurada(t *testing.T) {
 	env["COOKIE_SECURE"] = "true"
 	env["DB_SSL_MODE"] = "require"
 	env["LOG_FORMAT"] = "json"
-	env["DEV_AUTO_LOGIN"] = ""
+	env["DEV_RESET"] = "false"
 	env["PUBLIC_BASE_URL"] = "https://planograma.example.com"
 
 	cfg, err := platform.LoadConfig(getenvFrom(env))
@@ -281,24 +281,24 @@ func TestDBConfig_DSN(t *testing.T) {
 		cfg.DB.DSN())
 }
 
-// --- F7: travas do DEV_AUTO_LOGIN ---
+// --- F7: trava do DEV_RESET ---
 
 // Trava 2 do §F7: com o bypass pedido, o bind tem que ser loopback.
 //
 // Vale mesmo no build sem `-tags dev`, onde a variavel e inerte: se ela aparece no
 // ambiente de um binario de producao, isso e configuracao errada e o lugar de
 // descobrir e o boot.
-func TestLoadConfig_DevAutoLoginExigeLoopback(t *testing.T) {
+func TestLoadConfig_DevResetExigeLoopback(t *testing.T) {
 	aceitos := []string{"127.0.0.1", "::1", "localhost"}
 	for _, host := range aceitos {
 		t.Run("aceita "+host, func(t *testing.T) {
 			env := validEnv()
 			env["HTTP_HOST"] = host
-			env["DEV_AUTO_LOGIN"] = "dev@planograma.local"
+			env["DEV_RESET"] = "true"
 
 			cfg, err := platform.LoadConfig(getenvFrom(env))
 			require.NoError(t, err)
-			assert.Equal(t, "dev@planograma.local", cfg.DevAutoLogin)
+			assert.True(t, cfg.DevReset)
 		})
 	}
 
@@ -307,31 +307,31 @@ func TestLoadConfig_DevAutoLoginExigeLoopback(t *testing.T) {
 		t.Run("recusa "+host, func(t *testing.T) {
 			env := validEnv()
 			env["HTTP_HOST"] = host
-			env["DEV_AUTO_LOGIN"] = "dev@planograma.local"
+			env["DEV_RESET"] = "true"
 
 			_, err := platform.LoadConfig(getenvFrom(env))
 			require.Error(t, err, "bind %s expoe o bypass para a rede", host)
-			assert.Contains(t, err.Error(), "DEV_AUTO_LOGIN exige HTTP_HOST em loopback")
+			assert.Contains(t, err.Error(), "DEV_RESET exige HTTP_HOST em loopback")
 		})
 	}
 }
 
 // Sem a variavel, o bind pode ser qualquer um.
-func TestLoadConfig_SemDevAutoLoginBindLivre(t *testing.T) {
+func TestLoadConfig_SemDevResetBindLivre(t *testing.T) {
 	env := validEnv()
 	env["HTTP_HOST"] = "0.0.0.0"
 
 	cfg, err := platform.LoadConfig(getenvFrom(env))
 	require.NoError(t, err)
-	assert.Empty(t, cfg.DevAutoLogin)
+	assert.False(t, cfg.DevReset)
 }
 
 // As duas travas de config se acumulam num relatorio so.
-func TestLoadConfig_ProducaoComDevAutoLoginAcumulaOsErros(t *testing.T) {
+func TestLoadConfig_ProducaoComDevResetAcumulaOsErros(t *testing.T) {
 	env := validEnv()
 	env["ENV"] = "production"
 	env["HTTP_HOST"] = "0.0.0.0"
-	env["DEV_AUTO_LOGIN"] = "dev@planograma.local"
+	env["DEV_RESET"] = "true"
 	env["COOKIE_SECURE"] = "true"
 	env["DB_SSL_MODE"] = "require"
 	env["LOG_FORMAT"] = "json"
@@ -343,6 +343,6 @@ func TestLoadConfig_ProducaoComDevAutoLoginAcumulaOsErros(t *testing.T) {
 	ce, ok := platform.AsConfigError(err)
 	require.True(t, ok)
 	joined := strings.Join(ce.Problems, "\n")
-	assert.Contains(t, joined, "DEV_AUTO_LOGIN exige HTTP_HOST em loopback")
-	assert.Contains(t, joined, "ENV=production exige DEV_AUTO_LOGIN vazio")
+	assert.Contains(t, joined, "DEV_RESET exige HTTP_HOST em loopback")
+	assert.Contains(t, joined, "ENV=production exige DEV_RESET=false")
 }

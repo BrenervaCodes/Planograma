@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './support'
 
 test('cria sem projeto, devolve para ajustes e aprova a nova revisão', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })

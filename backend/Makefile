@@ -22,8 +22,8 @@ GOVULNCHECK    := $(GOBIN)/govulncheck
 MIGRATIONS_DIR := db/migrations
 COMPOSE        := docker compose
 
-.PHONY: help tools up down logs psql run build migrate migrate-down migrate-status \
-        db-reset db-seed admin create-admin reset-password test test-dev test-int lint vuln fmt \
+.PHONY: help tools up down logs psql run run-e2e build migrate migrate-down migrate-status \
+        db-reset db-seed totp reset-password test test-dev test-int lint vuln fmt \
         gen-secrets
 
 help: ## Lista os targets
@@ -55,6 +55,9 @@ psql: ## Abre um psql no banco de desenvolvimento
 run: ## Roda a API em modo desenvolvimento
 	go run -tags dev ./cmd/api
 
+run-e2e: ## Roda a API para os testes e2e (DEV_RESET=true: cada teste recria a demonstração)
+	DEV_RESET=true LOG_LEVEL=warn go run -tags dev ./cmd/api
+
 build: ## Compila a API (sem -tags dev, de proposito)
 	go build -o bin/api ./cmd/api
 
@@ -67,7 +70,7 @@ migrate-down: ## Reverte a ultima migration
 migrate-status: ## Mostra o estado das migrations
 	$(GOOSE) -dir $(MIGRATIONS_DIR) postgres "$(DSN)" status
 
-db-reset: ## Recria o banco do zero: drop, create, extensoes, migrations, seed
+db-reset: ## Recria o banco do zero: drop, create, extensoes, migrations, demonstracao
 	$(COMPOSE) exec -T postgres psql -U $(DB_USER) -d postgres \
 		-c 'DROP DATABASE IF EXISTS $(DB_NAME) WITH (FORCE)'
 	$(COMPOSE) exec -T postgres psql -U $(DB_USER) -d postgres \
@@ -79,16 +82,11 @@ db-reset: ## Recria o banco do zero: drop, create, extensoes, migrations, seed
 	$(MAKE) migrate
 	$(MAKE) db-seed
 
-db-seed: ## Cria o admin de dev (DEV_SEED_ADMIN_*) e os dados de demonstracao
+db-seed: ## Cria os dados de demonstracao (contas, lojas, produtos, planogramas)
 	go run ./cmd/cli seed
 
-admin: ## Promove um usuario a admin: make admin EMAIL=x@y.com
-	@test -n "$(EMAIL)" || { echo "uso: make admin EMAIL=x@y.com"; exit 1; }
-	go run ./cmd/cli promote --email $(EMAIL) --role admin
-
-create-admin: ## Cria um admin: make create-admin EMAIL=x@y.com PASSWORD=...
-	@test -n "$(EMAIL)" -a -n "$(PASSWORD)" || { echo "uso: make create-admin EMAIL=x@y.com PASSWORD=senha_com_12"; exit 1; }
-	go run ./cmd/cli create-admin --email $(EMAIL) --password $(PASSWORD)
+totp: ## Mostra o codigo MFA atual da conta de demonstracao
+	go run ./cmd/cli totp --email $(or $(EMAIL),mfa@demo.prateleira.test)
 
 reset-password: ## Troca a senha e derruba as sessoes: make reset-password EMAIL=x@y.com
 	@test -n "$(EMAIL)" || { echo "uso: make reset-password EMAIL=x@y.com [PASSWORD=...]"; exit 1; }
@@ -111,7 +109,7 @@ test-int: ## Testes de integracao contra o Postgres real (precisa de `make up`)
 	@# -p 1 serializa os pacotes. Sem isso os dois binarios de teste rodam ao mesmo
 	@# tempo contra o MESMO banco, e o TRUNCATE de um apaga os dados do outro no
 	@# meio do teste — falha intermitente e confusa, que foi o que aconteceu aqui.
-	go test -race -count=1 -p 1 -tags=integration ./test/integration/... ./cmd/api/...
+	go test -race -count=1 -p 1 -tags=integration ./test/integration/... ./internal/app/...
 
 lint: ## golangci-lint nos tres builds (default, -tags dev e -tags integration)
 	$(GOLANGCI_LINT) run

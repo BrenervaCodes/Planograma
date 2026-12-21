@@ -16,7 +16,10 @@ import (
 // migration futura deixar de criar alguma, o teste falha em vez de a suite passar
 // contra um banco pela metade.
 var tabelasEsperadas = []string{
-	"equipment", "files", "planograms", "products", "sessions", "stores", "user_stores", "users",
+	"approvals", "assortment", "auth_challenges", "categories", "clusters", "companies",
+	"executions", "fixtures", "images", "imports", "memberships", "notifications",
+	"planogram_stores", "planograms", "product_image_links", "products", "projects",
+	"publications", "sessions", "store_clusters", "store_fixtures", "stores", "users",
 }
 
 // As migrations nunca foram executadas por nenhum teste antes desta fase: ate
