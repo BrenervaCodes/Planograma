@@ -1,5 +1,11 @@
 # Decisões técnicas
 
+## Compartilhamento temporário das duas branches
+
+- O usuário autorizou o acesso público às demonstrações de `homologacao` e `main`. Cada branch usa uma porta e uma cópia de frontend separadas, com os hostnames exatos dos túneis permitidos no Vite e escuta local em `127.0.0.1`.
+- As cópias de desenvolvimento usam dados fictícios voláteis e uma lista restrita de arquivos. O repositório completo, os arquivos do backend, os ambientes locais e os backups não fazem parte das raízes servidas. O build de produção e seus contratos permanecem inalterados.
+- As prévias são snapshots locais, atualizados ao reiniciar o auxiliar da sessão, e dependem do computador e do VS Code ativos. A `main` tem seu próprio worktree para executar simultaneamente com a `homologacao` do workspace principal. O aviso inicial do Dev Tunnels é mantido para o visitante confirmar o acesso.
+
 ## Conexão única e branch de homologação
 
 - Por solicitação do usuário, o remoto `projeto-anterior` foi removido desta cópia local. Apenas `origin`, em `BrenervaCodes/Planograma`, permanece configurado. O repositório anterior no GitHub não foi alterado.

@@ -1,5 +1,13 @@
 # Progresso
 
+## Demonstrações públicas temporárias
+
+- `homologacao`: porta 5173, em `https://tp3h9nb1-5173.brs.devtunnels.ms/`. `main`: porta 5174, em `https://tp3h9nb1-5174.brs.devtunnels.ms/`. As duas portas estão públicas no VS Code, por autorização do usuário.
+- As prévias usam cópias do frontend da revisão `fa2ea4b`, em `tmp/public-previews/homologacao` e `tmp/public-previews/main`. A origem da `main` é o worktree `tmp/previews/main`; o workspace principal continua em `homologacao`. Novos commits não atualizam as cópias automaticamente: o auxiliar local `tmp/preview-server.mjs` precisa ser reiniciado para copiar o estado atual da branch correspondente.
+- Cada cópia contém apenas `src/`, `mocks-public/`, `index.html`, `package.json` e `vite.config.ts`. A lista de acesso ao sistema de arquivos fica restrita à cópia e às dependências; backend, documentação, configurações do Git, ambientes e backups foram verificados como inacessíveis pelo servidor. Os dados são fictícios e voláteis, com os mocks habilitados somente nessa execução de desenvolvimento.
+- Os dois endereços responderam HTTP 200 sem autenticação. O primeiro acesso em navegador novo exibe o aviso padrão do Dev Tunnels, com a ação **Continuar**. Os testes da aplicação nas duas portas locais carregaram Planogramas e a loja demonstrativa, sem erros JavaScript e com largura de 390 px. ESLint passou ignorando `tmp/` e `.vite/`, que contêm os artefatos locais. O código da aplicação permanece igual à revisão anteriormente validada.
+- Os servidores executam em segundo plano. Os logs e PIDs ficam em `tmp/preview-homologacao.*` e `tmp/preview-main.*`. O acesso externo depende do computador, dos processos e do encaminhamento do VS Code ativos. Para encerrar o acesso externo, use **Stop Forwarding Port** nas portas 5173 e 5174. Os arquivos auxiliares e as cópias de demonstração ficam fora do Git.
+
 ## Conexão com GitHub e VS Code
 
 - O único remoto é `origin`, em `https://github.com/BrenervaCodes/Planograma.git`; `main` acompanha `origin/main` e `homologacao` acompanha `origin/homologacao`. A conexão com o repositório anterior foi removida.
