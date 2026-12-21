@@ -52,4 +52,3 @@ func commandLines(t *testing.T, path, commentPrefix string) []string {
 	}
 	return out
 }
-

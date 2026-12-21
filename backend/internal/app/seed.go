@@ -28,7 +28,7 @@ import (
 
 const (
 	DemoPassword    = "Prateleira123!"
-	DemoMFASecret   = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
+	DemoMFASecret   = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP" //nolint:gosec // G101: segredo público da conta de demonstração mfa@
 	demoVerifyToken = "demonstracao"
 )
 

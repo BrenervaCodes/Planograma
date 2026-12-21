@@ -2,6 +2,7 @@ package app
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -49,9 +50,9 @@ func TestNormalize_IgualAoMock(t *testing.T) {
 }
 
 func TestPageParams_PadraoELimite(t *testing.T) {
-	r, _ := http.NewRequest(http.MethodGet, "/api/stores?page=0&pageSize=500", nil)
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/stores?page=0&pageSize=500", nil)
 	assert.Equal(t, PageParams{Page: 1, PageSize: 100}, pageParams(r))
-	r, _ = http.NewRequest(http.MethodGet, "/api/stores?page=3&pageSize=x", nil)
+	r = httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/stores?page=3&pageSize=x", nil)
 	assert.Equal(t, PageParams{Page: 3, PageSize: 10}, pageParams(r))
 }
 

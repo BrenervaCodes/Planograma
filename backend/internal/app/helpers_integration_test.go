@@ -108,7 +108,7 @@ func (c *client) do(method, path string, body any) (int, []byte) {
 		reader = bytes.NewReader(data)
 		contentType = "application/json"
 	}
-	req, err := http.NewRequest(method, c.base+path, reader)
+	req, err := http.NewRequestWithContext(c.t.Context(), method, c.base+path, reader)
 	require.NoError(c.t, err)
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
