@@ -4,9 +4,11 @@ Frontend para criar e aprovar planogramas de varejo. O menu reúne Planogramas, 
 
 ## GitHub e VS Code
 
-O repositório é [BrenervaCodes/Projeto_Planograma](https://github.com/BrenervaCodes/Projeto_Planograma). O frontend desta pasta substitui a versão anterior na raiz, preservando `backend/`, `docs/superpowers/plans/` e `.github/workflows/`. O histórico anterior continua disponível no Git.
+O repositório é [BrenervaCodes/Planograma](https://github.com/BrenervaCodes/Planograma). O frontend React e TypeScript ocupa a raiz, com `backend/`, `docs/superpowers/plans/` e `.github/workflows/` preservados da migração anterior. O histórico anterior continua disponível no Git.
 
 Abra a raiz no VS Code com `code .`. O painel **Controle do Código-Fonte** usa o Git da máquina e o remoto `origin`; a branch local `main` acompanha `origin/main`. A configuração do workspace habilita a detecção do repositório sem fixar o caminho do Git de outro computador. As extensões oficiais do GitHub estão nas recomendações do workspace.
+
+Nesta cópia local, o repositório `BrenervaCodes/Projeto_Planograma` permanece cadastrado como `projeto-anterior`. Os novos envios da `main` usam `origin`, no repositório `Planograma`.
 
 O backend preservado ainda precisa ser integrado aos contratos deste frontend. A configuração de desenvolvimento usa os mocks descritos abaixo. O workflow existente continua com acionamento manual.
 

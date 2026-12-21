@@ -1,5 +1,11 @@
 # Decisões técnicas
 
+## Novo repositório Planograma
+
+- O destino principal passa a ser `BrenervaCodes/Planograma`, em `origin`, por solicitação do usuário. A `main` contém o frontend React e TypeScript já validado, as três pastas preservadas e o histórico existente.
+- O remoto anterior foi renomeado localmente para `projeto-anterior`, preservando a referência e o vínculo da branch `homologacao`. Esta troca não modifica o conteúdo publicado no repositório anterior.
+- A troca altera apenas os remotos, o vínculo da `main` e a documentação. O backend, o workflow manual e o comportamento do frontend permanecem iguais à revisão `44eaeff`.
+
 ## Substituição do frontend no GitHub
 
 - A versão React e TypeScript deste workspace substitui o frontend anterior na raiz de `BrenervaCodes/Projeto_Planograma`, em um commit sobre a `main` existente. O histórico remoto é preservado, sem envio forçado.
