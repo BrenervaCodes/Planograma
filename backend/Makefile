@@ -55,8 +55,20 @@ psql: ## Abre um psql no banco de desenvolvimento
 run: ## Roda a API em modo desenvolvimento
 	go run -tags dev ./cmd/api
 
-run-e2e: ## Roda a API para os testes e2e (DEV_RESET=true: cada teste recria a demonstração)
-	DEV_RESET=true LOG_LEVEL=warn go run -tags dev ./cmd/api
+# Os testes e2e contra a API real usam um banco próprio: cada teste chama
+# POST /api/_dev/reset, que apaga tudo. Nunca aponte para o banco de desenvolvimento.
+E2E_DB_NAME  ?= planograma_e2e
+E2E_API_PORT ?= 8080
+E2E_DSN      := postgres://$(DB_USER):$(DB_PASSWORD)@$(DB_HOST):$(DB_PORT)/$(E2E_DB_NAME)?sslmode=$(DB_SSL_MODE)
+
+run-e2e: ## API dos testes e2e em banco proprio (E2E_DB_NAME), com DEV_RESET=true
+	@$(COMPOSE) exec -T postgres psql -U $(DB_USER) -d postgres -tAc \
+		"SELECT 1 FROM pg_database WHERE datname = '$(E2E_DB_NAME)'" | grep -q 1 || \
+		$(COMPOSE) exec -T postgres psql -U $(DB_USER) -d postgres -c 'CREATE DATABASE $(E2E_DB_NAME)'
+	@$(COMPOSE) exec -T postgres psql -q -U $(DB_USER) -d $(E2E_DB_NAME) -f /docker-entrypoint-initdb.d/01_extensions.sql
+	$(GOOSE) -dir $(MIGRATIONS_DIR) postgres "$(E2E_DSN)" up
+	DB_NAME=$(E2E_DB_NAME) HTTP_PORT=$(E2E_API_PORT) DEV_RESET=true LOG_LEVEL=warn \
+		RATE_LIMIT_AUTH=100000/1m RATE_LIMIT_GLOBAL=100000/1m go run -tags dev ./cmd/api
 
 build: ## Compila a API (sem -tags dev, de proposito)
 	go build -o bin/api ./cmd/api
