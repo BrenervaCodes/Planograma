@@ -18,7 +18,7 @@ import (
 var tabelasEsperadas = []string{
 	"approvals", "assortment", "auth_challenges", "categories", "clusters", "companies",
 	"executions", "fixtures", "images", "imports", "memberships", "notifications",
-	"planogram_stores", "planograms", "product_image_links", "products", "projects",
+	"planogram_draft_counters", "planogram_stores", "planograms", "product_image_links", "products", "projects",
 	"publications", "sessions", "store_clusters", "store_fixtures", "stores", "users",
 }
 
