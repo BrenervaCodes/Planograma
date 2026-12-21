@@ -1,0 +1,26 @@
+:root {
+  font-family: 'Inter Variable', Inter, system-ui, sans-serif;
+  color: #1a2820;
+  background: #f5f7f5;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  --background: #f5f7f5;
+  --surface: #fff;
+  --ink: #1a2820;
+  --muted: #5e6d63;
+  --subtle: #65746a;
+  --line: #e0e7e1;
+  --soft-line: #edf1ed;
+  --green: #216749;
+  --green-hover: #185438;
+  --mint: #e8f3ec;
+  --sidebar: #132c24;
+  --sidebar-hover: #1d3b30;
+  --sidebar-active: #26523f;
+  --sidebar-muted: #a9bdb2;
+  --sidebar-width: 224px;
+  --topbar-height: 64px;
+  --radius: 9px;
+  --shadow-menu: 0 8px 24px #182d2120;
+}

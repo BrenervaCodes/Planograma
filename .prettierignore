@@ -1,0 +1,5 @@
+dist/
+mocks-public/
+playwright-report/
+test-results/
+package-lock.json

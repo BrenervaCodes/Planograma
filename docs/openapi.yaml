@@ -1,0 +1,1870 @@
+openapi: 3.1.0
+info:
+  title: Prateleira · Estrutura operacional, catálogo e planogramação
+  version: 0.11.0-proposta
+  description: Subconjunto proposto para homologação da sessão, estrutura operacional, catálogo, consultas, projetos e editor. API_ENDPOINTS.md registra a superfície completa usada pelo frontend.
+servers:
+  - url: /api
+security:
+  - sessionCookie: []
+paths:
+  /auth/login:
+    post:
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string, format: password }
+      responses:
+        '200': { $ref: '#/components/responses/Session' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '423': { $ref: '#/components/responses/Error' }
+  /auth/session:
+    get:
+      responses:
+        '200': { $ref: '#/components/responses/Session' }
+        '401': { $ref: '#/components/responses/Error' }
+  /auth/company:
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [companyId]
+              properties:
+                companyId: { type: string }
+      responses:
+        '200': { $ref: '#/components/responses/Session' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+  /stores:
+    parameters:
+      - $ref: '#/components/parameters/Company'
+    get:
+      parameters:
+        - {
+            name: storeId,
+            in: query,
+            style: form,
+            explode: true,
+            schema: { type: array, items: { type: string } },
+          }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - {
+            name: pageSize,
+            in: query,
+            schema: { type: integer, minimum: 1, maximum: 100, default: 10 },
+          }
+        - { name: search, in: query, schema: { type: string } }
+        - { name: status, in: query, schema: { type: string, enum: [active, inactive] } }
+        - { name: region, in: query, schema: { type: string } }
+        - { name: banner, in: query, schema: { type: string } }
+        - { name: clusterId, in: query, schema: { type: string } }
+      responses:
+        '200':
+          description: Página de lojas autorizadas
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total, page, pageSize]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Store' } }
+                  total: { type: integer, minimum: 0 }
+                  page: { type: integer, minimum: 1 }
+                  pageSize: { type: integer, minimum: 1 }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+    post:
+      requestBody: { $ref: '#/components/requestBodies/StoreFields' }
+      responses:
+        '201': { $ref: '#/components/responses/Store' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /stores/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Company'
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      x-permissions: [STORE_VIEW]
+      parameters:
+        - {
+            name: storeId,
+            in: query,
+            style: form,
+            explode: true,
+            schema: { type: array, items: { type: string } },
+          }
+      responses:
+        '200': { $ref: '#/components/responses/Store' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+    patch:
+      requestBody: { $ref: '#/components/requestBodies/StoreFields' }
+      responses:
+        '200': { $ref: '#/components/responses/Store' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /clusters:
+    parameters:
+      - $ref: '#/components/parameters/Company'
+    get:
+      x-permissions: [CLUSTER_VIEW]
+      parameters:
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - {
+            name: pageSize,
+            in: query,
+            schema: { type: integer, minimum: 1, maximum: 100, default: 10 },
+          }
+        - { name: search, in: query, schema: { type: string } }
+        - { name: basis, in: query, schema: { $ref: '#/components/schemas/ClusterBasis' } }
+      responses:
+        '200':
+          description: Página de clusters autorizados na empresa
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total, page, pageSize]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Cluster' } }
+                  total: { type: integer, minimum: 0 }
+                  page: { type: integer, minimum: 1 }
+                  pageSize: { type: integer, minimum: 1 }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+    post:
+      x-permissions: [CLUSTER_MANAGE, STORE_VIEW]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ClusterFields' }
+      responses:
+        '201': { $ref: '#/components/responses/Cluster' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /clusters/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Company'
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      x-permissions: [CLUSTER_VIEW]
+      responses:
+        '200': { $ref: '#/components/responses/Cluster' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+    patch:
+      x-permissions: [CLUSTER_MANAGE, STORE_VIEW]
+      description: Atualiza os metadados e substitui a composição em uma única operação. A revisão recebida deve ser a atual.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/ClusterFields'
+                - type: object
+                  required: [revision]
+                  properties:
+                    revision: { type: integer, minimum: 1 }
+      responses:
+        '200': { $ref: '#/components/responses/Cluster' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /imports:
+    parameters:
+      - $ref: '#/components/parameters/Company'
+    get:
+      x-permissions: [IMPORT_VIEW]
+      parameters:
+        - $ref: '#/components/parameters/ImportPage'
+        - $ref: '#/components/parameters/ImportPageSize'
+        - { name: search, in: query, schema: { type: string } }
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/ImportStatus' } }
+      responses:
+        '200':
+          description: Histórico da empresa em ordem decrescente de envio
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ImportPagination'
+                  - type: object
+                    required: [items]
+                    properties:
+                      items: { type: array, items: { $ref: '#/components/schemas/ImportSummary' } }
+        '403': { $ref: '#/components/responses/Error' }
+    post:
+      x-permissions: [IMPORT_VIEW, IMPORT_CREATE]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/CsvOptions'
+                - type: object
+                  required: [type, file]
+                  properties:
+                    type: { const: products }
+                    file:
+                      { type: string, format: binary, description: CSV de até 5 MiB nesta etapa }
+      responses:
+        '201': { $ref: '#/components/responses/ImportJob' }
+        '403': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+        '415': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /imports/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Company'
+      - $ref: '#/components/parameters/ImportId'
+    get:
+      x-permissions: [IMPORT_VIEW]
+      responses:
+        '200': { $ref: '#/components/responses/ImportJob' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /imports/{id}/validate:
+    parameters:
+      - $ref: '#/components/parameters/Company'
+      - $ref: '#/components/parameters/ImportId'
+    post:
+      x-permissions: [IMPORT_VIEW, IMPORT_CREATE]
+      description: A opção createCategories exige CATEGORY_MANAGE e fica registrada na revisão validada.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mapping]
+              properties:
+                mapping: { $ref: '#/components/schemas/ImportMapping' }
+                createCategories: { type: boolean, default: false }
+      responses:
+        '200': { $ref: '#/components/responses/ImportJob' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /imports/{id}/rows:
+    parameters:
+      - $ref: '#/components/parameters/Company'
+      - $ref: '#/components/parameters/ImportId'
+    get:
+      x-permissions: [IMPORT_VIEW]
+      parameters:
+        - $ref: '#/components/parameters/ImportPage'
+        - $ref: '#/components/parameters/ImportPageSize'
+        - { name: revision, in: query, required: true, schema: { type: integer, minimum: 1 } }
+        - { name: search, in: query, schema: { type: string } }
+        - { name: status, in: query, schema: { enum: [valid, invalid] } }
+      responses:
+        '200':
+          description: Linhas da revisão validada
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ImportPagination'
+                  - type: object
+                    required: [items]
+                    properties:
+                      items: { type: array, items: { $ref: '#/components/schemas/ImportRow' } }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /imports/{id}/execute:
+    parameters:
+      - $ref: '#/components/parameters/Company'
+      - $ref: '#/components/parameters/ImportId'
+    post:
+      x-permissions: [IMPORT_VIEW, IMPORT_EXECUTE, PRODUCT_EDIT]
+      description: Confirma as linhas válidas da revisão. O cadastro de categorias requer CATEGORY_MANAGE e integra a gravação dos produtos.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [revision]
+              properties:
+                revision: { type: integer, minimum: 1 }
+      responses:
+        '202': { $ref: '#/components/responses/ImportJob' }
+        '200': { $ref: '#/components/responses/ImportJob' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /queries/options:
+    parameters:
+      - $ref: '#/components/parameters/Company'
+      - $ref: '#/components/parameters/QueryStoreIds'
+    get:
+      x-permissions: [QUERY_VIEW, PRODUCT_VIEW]
+      description: A fonte Sortimento exige STORE_VIEW e usa a seleção de lojas. Produtos usa o catálogo da empresa.
+      parameters:
+        - {
+            name: source,
+            in: query,
+            required: true,
+            schema: { $ref: '#/components/schemas/QuerySource' },
+          }
+      responses:
+        '200':
+          description: Opções de filtro da fonte no escopo autorizado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/QueryOptions' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /queries/run:
+    parameters:
+      - $ref: '#/components/parameters/Company'
+      - $ref: '#/components/parameters/QueryStoreIds'
+    post:
+      x-permissions: [QUERY_VIEW, PRODUCT_VIEW]
+      description: Executa uma consulta de leitura. Sortimento exige STORE_VIEW. Filtra e ordena antes de paginar e projetar as colunas.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/QueryRequest' }
+      responses:
+        '200':
+          description: Página projetada da consulta
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/QueryPage' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /fixtures:
+    parameters:
+      - $ref: '#/components/parameters/Company'
+    get:
+      x-permissions: [FIXTURE_VIEW]
+      parameters:
+        - $ref: '#/components/parameters/LibraryPage'
+        - $ref: '#/components/parameters/LibraryPageSize'
+        - $ref: '#/components/parameters/LibrarySearch'
+        - $ref: '#/components/parameters/LibraryStatus'
+        - name: type
+          in: query
+          schema: { $ref: '#/components/schemas/FixtureType' }
+      responses:
+        '200':
+          description: Página de modelos da empresa
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageFields'
+                  - type: object
+                    required: [items]
+                    properties:
+                      items: { type: array, items: { $ref: '#/components/schemas/Fixture' } }
+        '403': { $ref: '#/components/responses/Error' }
+    post:
+      x-permissions: [FIXTURE_MANAGE]
+      requestBody: { $ref: '#/components/requestBodies/FixtureFields' }
+      responses:
+        '201': { $ref: '#/components/responses/Fixture' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /fixtures/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Company'
+      - $ref: '#/components/parameters/LibraryId'
+    get:
+      x-permissions: [FIXTURE_VIEW]
+      responses:
+        '200': { $ref: '#/components/responses/Fixture' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+    patch:
+      x-permissions: [FIXTURE_MANAGE]
+      description: Valida as novas dimensões contra a geometria explícita e preserva a contagem derivada das prateleiras.
+      requestBody: { $ref: '#/components/requestBodies/FixtureFields' }
+      responses:
+        '200': { $ref: '#/components/responses/Fixture' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /fixtures/{id}/geometry:
+    parameters:
+      - $ref: '#/components/parameters/Company'
+      - $ref: '#/components/parameters/LibraryId'
+    get:
+      x-permissions: [FIXTURE_VIEW]
+      responses:
+        '200': { $ref: '#/components/responses/FixtureGeometry' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+    patch:
+      x-permissions: [FIXTURE_VIEW, FIXTURE_MANAGE]
+      description: Substitui a geometria em uma gravação versionada. Valida posição, limites, sobreposição e o total de até 200 prateleiras.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FixtureGeometryWrite' }
+      responses:
+        '200': { $ref: '#/components/responses/FixtureGeometry' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /stores/{id}/fixtures:
+    parameters:
+      - $ref: '#/components/parameters/Company'
+      - $ref: '#/components/parameters/LibraryId'
+      - $ref: '#/components/parameters/QueryStoreIds'
+    get:
+      x-permissions: [STORE_VIEW, FIXTURE_VIEW]
+      description: A busca cobre código, modelo, corredor, posição e categoria. O filtro usa o estado ativo efetivo.
+      parameters:
+        - $ref: '#/components/parameters/LibraryPage'
+        - $ref: '#/components/parameters/LibraryPageSize'
+        - $ref: '#/components/parameters/LibrarySearch'
+        - $ref: '#/components/parameters/LibraryStatus'
+        - name: geometry
+          in: query
+          description: Retorna apenas modelos com geometria configurada e prateleiras.
+          schema: { type: string, enum: [configured] }
+      responses:
+        '200':
+          description: Página de equipamentos alocados na loja
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageFields'
+                  - type: object
+                    required: [items]
+                    properties:
+                      items: { type: array, items: { $ref: '#/components/schemas/StoreFixture' } }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+    post:
+      x-permissions: [STORE_VIEW, FIXTURE_VIEW, STORE_MANAGE]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/StoreFixtureFields' }
+      responses:
+        '201': { $ref: '#/components/responses/StoreFixture' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /stores/{id}/fixtures/{assignmentId}:
+    parameters:
+      - $ref: '#/components/parameters/Company'
+      - $ref: '#/components/parameters/LibraryId'
+      - $ref: '#/components/parameters/QueryStoreIds'
+      - name: assignmentId
+        in: path
+        required: true
+        schema: { type: string }
+    patch:
+      x-permissions: [STORE_VIEW, FIXTURE_VIEW, STORE_MANAGE]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/StoreFixtureFields'
+                - type: object
+                  required: [revision]
+                  properties:
+                    revision: { type: integer, minimum: 1 }
+      responses:
+        '200': { $ref: '#/components/responses/StoreFixture' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /projects:
+    parameters:
+      - $ref: '#/components/parameters/Company'
+    get:
+      x-permissions: [PROJECT_VIEW, STORE_VIEW]
+      parameters:
+        - $ref: '#/components/parameters/QueryStoreIds'
+        - $ref: '#/components/parameters/LibraryPage'
+        - $ref: '#/components/parameters/LibraryPageSize'
+        - $ref: '#/components/parameters/LibrarySearch'
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/ProjectStatus' }
+      responses:
+        '200':
+          description: Página de projetos autorizados
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageFields'
+                  - type: object
+                    required: [items]
+                    properties:
+                      items: { type: array, items: { $ref: '#/components/schemas/Project' } }
+        '403': { $ref: '#/components/responses/Error' }
+    post:
+      x-permissions: [PROJECT_VIEW, STORE_VIEW, PROJECT_MANAGE]
+      description: Vínculos com clusters exigem CLUSTER_VIEW.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProjectFields' }
+      responses:
+        '201': { $ref: '#/components/responses/Project' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /projects/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Company'
+      - $ref: '#/components/parameters/LibraryId'
+      - $ref: '#/components/parameters/QueryStoreIds'
+    get:
+      x-permissions: [PROJECT_VIEW, STORE_VIEW]
+      responses:
+        '200': { $ref: '#/components/responses/Project' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+    patch:
+      x-permissions: [PROJECT_VIEW, STORE_VIEW, PROJECT_MANAGE]
+      description: Alterar vínculos de clusters exige CLUSTER_VIEW. A revisão do projeto é obrigatória.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/ProjectFields'
+                - type: object
+                  required: [revision]
+                  properties:
+                    revision: { type: integer, minimum: 1 }
+      responses:
+        '200': { $ref: '#/components/responses/Project' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /planogram-categories:
+    parameters:
+      - $ref: '#/components/parameters/Company'
+    get:
+      x-permissions: [PLANOGRAM_VIEW, STORE_VIEW, PRODUCT_VIEW]
+      responses:
+        '200':
+          description: Categorias ativas presentes nos produtos ativos da empresa
+          content:
+            application/json:
+              schema: { type: array, uniqueItems: true, items: { type: string } }
+        '403': { $ref: '#/components/responses/Error' }
+  /stores/{id}/planogram-references:
+    parameters:
+      - $ref: '#/components/parameters/Company'
+      - $ref: '#/components/parameters/LibraryId'
+      - $ref: '#/components/parameters/QueryStoreIds'
+    get:
+      x-permissions: [PLANOGRAM_VIEW, STORE_VIEW, PRODUCT_VIEW]
+      description: Retorna planogramas da categoria que têm um documento salvo com prateleiras na loja de referência, ordenados pela atualização mais recente.
+      parameters:
+        - $ref: '#/components/parameters/LibraryPage'
+        - $ref: '#/components/parameters/LibraryPageSize'
+        - { name: category, in: query, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Página de referências elegíveis e suas revisões
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageFields'
+                  - type: object
+                    required: [items]
+                    properties:
+                      items:
+                        { type: array, items: { $ref: '#/components/schemas/PlanogramReference' } }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /planograms:
+    parameters:
+      - $ref: '#/components/parameters/Company'
+      - $ref: '#/components/parameters/QueryStoreIds'
+    get:
+      x-permissions: [PLANOGRAM_VIEW]
+      description: Filtrar por projeto exige PROJECT_VIEW. Filtrar por cluster exige CLUSTER_VIEW.
+      parameters:
+        - $ref: '#/components/parameters/LibraryPage'
+        - $ref: '#/components/parameters/LibraryPageSize'
+        - $ref: '#/components/parameters/LibrarySearch'
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/PlanogramStatus' }
+        - name: projectId
+          in: query
+          schema: { type: string }
+        - name: clusterId
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: Página de planogramas autorizados
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageFields'
+                  - type: object
+                    required: [items]
+                    properties:
+                      items: { type: array, items: { $ref: '#/components/schemas/Planogram' } }
+        '403': { $ref: '#/components/responses/Error' }
+    post:
+      x-permissions: [PLANOGRAM_VIEW, STORE_VIEW, PRODUCT_VIEW, PLANOGRAM_CREATE]
+      description: Cria um modelo com uma gôndola de 1300 mm e cinco prateleiras ou copia a revisão escolhida para a loja de destino. O vínculo opcional de projeto exige PROJECT_VIEW. A entrada anterior por alocação exige FIXTURE_VIEW.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DraftCreate' }
+      responses:
+        '201': { $ref: '#/components/responses/PlanogramDraft' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /planograms/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Company'
+      - $ref: '#/components/parameters/LibraryId'
+      - $ref: '#/components/parameters/QueryStoreIds'
+    get:
+      x-permissions: [PLANOGRAM_VIEW]
+      responses:
+        '200':
+          description: Metadados do planograma e resultado do último envio
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Planogram' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+    delete:
+      x-permissions: [PLANOGRAM_VIEW, STORE_VIEW, PRODUCT_VIEW, PLANOGRAM_DELETE]
+      description: Exclui o planograma com documento salvo em estado de rascunho ou aprovado da lista da loja. Preserva os documentos históricos das aprovações. Projeto vinculado exige PROJECT_VIEW e projeto ativo.
+      parameters:
+        - { name: revision, in: query, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        '204': { description: Planograma excluído }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /planograms/{id}/duplicate:
+    parameters:
+      - $ref: '#/components/parameters/Company'
+      - $ref: '#/components/parameters/LibraryId'
+      - $ref: '#/components/parameters/QueryStoreIds'
+    post:
+      x-permissions: [PLANOGRAM_VIEW, STORE_VIEW, PRODUCT_VIEW, PLANOGRAM_CREATE]
+      description: Copia a disposição e os dados dos produtos da revisão indicada em um rascunho independente na mesma loja ativa. Acesso à origem vinculada a projeto exige PROJECT_VIEW.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/DraftRevision'
+                - type: object
+                  required: [name]
+                  properties:
+                    name: { type: string, minLength: 1, maxLength: 120 }
+      responses:
+        '201': { $ref: '#/components/responses/PlanogramDraft' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /planograms/{id}/reopen:
+    parameters:
+      - $ref: '#/components/parameters/Company'
+      - $ref: '#/components/parameters/LibraryId'
+      - $ref: '#/components/parameters/QueryStoreIds'
+    post:
+      x-permissions: [PLANOGRAM_VIEW, STORE_VIEW, PRODUCT_VIEW, PLANOGRAM_EDIT]
+      description: Abre uma nova versão editável do planograma aprovado com o mesmo ID e preserva os documentos da aprovação. Projeto vinculado exige PROJECT_VIEW e projeto ativo.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DraftRevision' }
+      responses:
+        '200': { $ref: '#/components/responses/PlanogramDraft' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /planograms/{id}/draft:
+    parameters:
+      - $ref: '#/components/parameters/Company'
+      - $ref: '#/components/parameters/LibraryId'
+      - $ref: '#/components/parameters/QueryStoreIds'
+    get:
+      x-permissions: [PLANOGRAM_VIEW, STORE_VIEW, PRODUCT_VIEW]
+      description: Rascunhos vinculados a projeto também exigem PROJECT_VIEW.
+      responses:
+        '200': { $ref: '#/components/responses/PlanogramDraft' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+    put:
+      x-permissions: [PLANOGRAM_VIEW, STORE_VIEW, PRODUCT_VIEW, PLANOGRAM_EDIT]
+      description: Substitui as exposições e, quando enviada, a estrutura própria do rascunho. Rascunhos vinculados a projeto também exigem PROJECT_VIEW.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DraftWrite' }
+      responses:
+        '200': { $ref: '#/components/responses/PlanogramDraft' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /planograms/{id}/approvals:
+    parameters:
+      - $ref: '#/components/parameters/Company'
+      - $ref: '#/components/parameters/LibraryId'
+      - $ref: '#/components/parameters/QueryStoreIds'
+    post:
+      x-permissions: [PLANOGRAM_VIEW, STORE_VIEW, PRODUCT_VIEW, PLANOGRAM_EDIT]
+      description: Envia uma revisão salva para aprovação. Exige uma disposição válida com ao menos uma exposição. Rascunhos de projeto também exigem PROJECT_VIEW.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [revision]
+              properties:
+                revision: { type: integer, minimum: 1 }
+      responses:
+        '201':
+          description: Solicitação registrada na fila de pendências
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Approval' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /approvals:
+    parameters:
+      - $ref: '#/components/parameters/Company'
+      - $ref: '#/components/parameters/QueryStoreIds'
+    get:
+      x-permissions: [PLANOGRAM_VIEW, STORE_VIEW, PLANOGRAM_APPROVE]
+      parameters:
+        - $ref: '#/components/parameters/LibraryPage'
+        - $ref: '#/components/parameters/LibraryPageSize'
+        - $ref: '#/components/parameters/LibrarySearch'
+        - name: status
+          in: query
+          schema: { type: string, enum: [pending, completed], default: pending }
+      responses:
+        '200':
+          description: Página de solicitações autorizadas
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageFields'
+                  - type: object
+                    required: [items]
+                    properties:
+                      items: { type: array, items: { $ref: '#/components/schemas/Approval' } }
+        '403': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /approvals/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Company'
+      - $ref: '#/components/parameters/LibraryId'
+      - $ref: '#/components/parameters/QueryStoreIds'
+    get:
+      x-permissions: [PLANOGRAM_VIEW, STORE_VIEW, PLANOGRAM_APPROVE]
+      responses:
+        '200': { $ref: '#/components/responses/ApprovalDetail' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+    patch:
+      x-permissions: [PLANOGRAM_VIEW, STORE_VIEW, PLANOGRAM_APPROVE]
+      description: Conclui uma solicitação pendente. Devolver exige motivo e reabre a edição.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision, comment]
+              properties:
+                decision: { type: string, enum: [approved, returned] }
+                comment: { type: string, maxLength: 500 }
+      responses:
+        '200': { $ref: '#/components/responses/ApprovalDetail' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /categories:
+    parameters:
+      - $ref: '#/components/parameters/Company'
+    get:
+      x-permissions: [CATEGORY_VIEW]
+      parameters:
+        - $ref: '#/components/parameters/LibraryPage'
+        - $ref: '#/components/parameters/LibraryPageSize'
+        - $ref: '#/components/parameters/LibrarySearch'
+        - $ref: '#/components/parameters/LibraryStatus'
+      responses:
+        '200':
+          description: Página de categorias autorizadas
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageFields'
+                  - type: object
+                    required: [items]
+                    properties:
+                      items: { type: array, items: { $ref: '#/components/schemas/Category' } }
+        '403': { $ref: '#/components/responses/Error' }
+    post:
+      x-permissions: [CATEGORY_VIEW, CATEGORY_MANAGE]
+      requestBody: { $ref: '#/components/requestBodies/CategoryFields' }
+      responses:
+        '201': { $ref: '#/components/responses/Category' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /categories/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Company'
+      - $ref: '#/components/parameters/LibraryId'
+    get:
+      x-permissions: [CATEGORY_VIEW]
+      responses:
+        '200': { $ref: '#/components/responses/Category' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+    patch:
+      x-permissions: [CATEGORY_VIEW, CATEGORY_MANAGE]
+      description: Renomear ou inativar preserva os vínculos de produtos existentes.
+      requestBody: { $ref: '#/components/requestBodies/CategoryFields' }
+      responses:
+        '200': { $ref: '#/components/responses/Category' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /images:
+    parameters:
+      - $ref: '#/components/parameters/Company'
+    get:
+      x-permissions: [IMAGE_VIEW]
+      parameters:
+        - $ref: '#/components/parameters/LibraryPage'
+        - $ref: '#/components/parameters/LibraryPageSize'
+        - $ref: '#/components/parameters/LibrarySearch'
+        - $ref: '#/components/parameters/LibraryStatus'
+        - { name: usage, in: query, schema: { enum: [linked, unused] } }
+      responses:
+        '200':
+          description: Página de imagens da empresa ativa
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageFields'
+                  - type: object
+                    required: [items]
+                    properties:
+                      items: { type: array, items: { $ref: '#/components/schemas/CatalogImage' } }
+        '403': { $ref: '#/components/responses/Error' }
+    post:
+      x-permissions: [IMAGE_VIEW, IMAGE_MANAGE]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, name, altText]
+              properties:
+                file: { type: string, format: binary, description: PNG JPEG ou WebP de até 5 MiB }
+                name: { type: string, minLength: 1, maxLength: 120 }
+                altText: { type: string, maxLength: 200 }
+      responses:
+        '201': { $ref: '#/components/responses/CatalogImage' }
+        '403': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+        '415': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /images/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Company'
+      - $ref: '#/components/parameters/LibraryId'
+    get:
+      x-permissions: [IMAGE_VIEW]
+      responses:
+        '200': { $ref: '#/components/responses/CatalogImage' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+    patch:
+      x-permissions: [IMAGE_VIEW, IMAGE_MANAGE]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ImageFields' }
+      responses:
+        '200': { $ref: '#/components/responses/CatalogImage' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /images/{id}/content:
+    parameters:
+      - $ref: '#/components/parameters/Company'
+      - $ref: '#/components/parameters/LibraryId'
+    get:
+      x-permissions: [IMAGE_VIEW]
+      parameters:
+        - { name: variant, in: query, required: true, schema: { enum: [thumbnail, original] } }
+      responses:
+        '200':
+          description: Binário autorizado da imagem
+          content:
+            image/png: { schema: { type: string, format: binary } }
+            image/jpeg: { schema: { type: string, format: binary } }
+            image/webp: { schema: { type: string, format: binary } }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /images/{id}/products:
+    parameters:
+      - $ref: '#/components/parameters/Company'
+      - $ref: '#/components/parameters/LibraryId'
+    get:
+      x-permissions: [IMAGE_VIEW, PRODUCT_VIEW]
+      parameters:
+        - $ref: '#/components/parameters/LibraryPage'
+        - $ref: '#/components/parameters/LibraryPageSize'
+        - $ref: '#/components/parameters/LibrarySearch'
+      responses:
+        '200':
+          description: Produtos e posições vinculados à imagem
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageFields'
+                  - type: object
+                    required: [items]
+                    properties:
+                      items: { type: array, items: { $ref: '#/components/schemas/ImageUsage' } }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /products/{id}/images:
+    parameters:
+      - $ref: '#/components/parameters/Company'
+      - $ref: '#/components/parameters/LibraryId'
+    get:
+      x-permissions: [PRODUCT_VIEW, IMAGE_VIEW]
+      responses:
+        '200': { $ref: '#/components/responses/ProductImages' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /products/{id}/images/{position}:
+    parameters:
+      - $ref: '#/components/parameters/Company'
+      - $ref: '#/components/parameters/LibraryId'
+      - {
+          name: position,
+          in: path,
+          required: true,
+          schema: { $ref: '#/components/schemas/ImagePosition' },
+        }
+    patch:
+      x-permissions: [PRODUCT_VIEW, PRODUCT_EDIT, IMAGE_VIEW]
+      description: Substitui uma posição em uma única operação. O valor nulo remove o vínculo.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [imageId]
+              properties:
+                imageId: { type: [string, 'null'] }
+      responses:
+        '200': { $ref: '#/components/responses/ProductImages' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+components:
+  securitySchemes:
+    sessionCookie: { type: apiKey, in: cookie, name: session }
+  parameters:
+    Company: { name: X-Company-Id, in: header, required: true, schema: { type: string } }
+    LibraryId: { name: id, in: path, required: true, schema: { type: string } }
+    LibraryPage: { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+    LibraryPageSize:
+      {
+        name: pageSize,
+        in: query,
+        schema: { type: integer, minimum: 1, maximum: 100, default: 10 },
+      }
+    LibrarySearch: { name: search, in: query, schema: { type: string } }
+    LibraryStatus: { name: status, in: query, schema: { enum: [active, inactive] } }
+    QueryStoreIds:
+      name: storeId
+      in: query
+      description: Seleção multiloja do workspace aplicada aos recursos de loja.
+      style: form
+      explode: true
+      schema: { type: array, items: { type: string } }
+    ImportId: { name: id, in: path, required: true, schema: { type: string } }
+    ImportPage: { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+    ImportPageSize:
+      {
+        name: pageSize,
+        in: query,
+        schema: { type: integer, minimum: 1, maximum: 100, default: 10 },
+      }
+  requestBodies:
+    FixtureFields:
+      required: true
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/FixtureFields' }
+    CategoryFields:
+      required: true
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/CategoryFields' }
+    StoreFields:
+      required: true
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/StoreFields' }
+  responses:
+    ApprovalDetail:
+      description: Solicitação, disposição enviada e decisão quando concluída
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApprovalDetail' }
+    Project:
+      description: Projeto confirmado pelo serviço
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Project' }
+    PlanogramDraft:
+      description: Metadados e documento atual do rascunho
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/PlanogramDraft' }
+    Fixture:
+      description: Modelo de equipamento da empresa
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Fixture' }
+    FixtureGeometry:
+      description: Geometria atual do modelo e sua revisão
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/FixtureGeometry' }
+    StoreFixture:
+      description: Alocação confirmada com dados atuais do modelo
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/StoreFixture' }
+    Category:
+      description: Categoria da empresa
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Category' }
+    CatalogImage:
+      description: Metadados da imagem
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/CatalogImage' }
+    ProductImages:
+      description: Imagens atualmente vinculadas por posição ao produto
+      content:
+        application/json:
+          schema: { type: array, items: { $ref: '#/components/schemas/ProductImage' } }
+    ImportJob:
+      description: Estado atual da importação
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ImportJob' }
+    Error:
+      description: Erro do serviço
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error]
+            properties:
+              error:
+                type: object
+                required: [code, message]
+                properties:
+                  code: { type: string }
+                  message: { type: string }
+    Session:
+      description: Sessão atual e vínculos da pessoa usuária
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Session' }
+    Store:
+      description: Loja confirmada pelo serviço
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Store' }
+    Cluster:
+      description: Cluster e composição confirmados pelo serviço
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Cluster' }
+  schemas:
+    ProjectStatus:
+      type: string
+      enum: [planned, in_progress, completed, archived]
+    ProjectDate:
+      anyOf:
+        - { const: '' }
+        - { type: string, format: date }
+    ProjectFields:
+      type: object
+      required:
+        [
+          name,
+          description,
+          objective,
+          category,
+          storeIds,
+          clusterIds,
+          owners,
+          priority,
+          status,
+          startDate,
+          dueDate,
+        ]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 120 }
+        description: { type: string, maxLength: 1000 }
+        objective: { type: string, maxLength: 500 }
+        category: { type: string, minLength: 1, maxLength: 120 }
+        storeIds:
+          { type: array, minItems: 1, items: { type: string, minLength: 1, maxLength: 150 } }
+        clusterIds: { type: array, items: { type: string, minLength: 1, maxLength: 150 } }
+        owners: { type: array, minItems: 1, items: { type: string, minLength: 1, maxLength: 120 } }
+        priority: { type: string, enum: [low, normal, high] }
+        status: { $ref: '#/components/schemas/ProjectStatus' }
+        startDate: { $ref: '#/components/schemas/ProjectDate' }
+        dueDate: { $ref: '#/components/schemas/ProjectDate' }
+    Project:
+      allOf:
+        - $ref: '#/components/schemas/ProjectFields'
+        - type: object
+          required: [id, revision, updatedAt]
+          properties:
+            id: { type: string }
+            revision: { type: integer, minimum: 1 }
+            updatedAt: { type: string, format: date-time }
+    PlanogramStatus:
+      type: string
+      enum: [draft, review, approved, published, executed]
+    Planogram:
+      type: object
+      required: [id, code, name, category, owner, version, status, storeIds, updatedAt]
+      properties:
+        id: { type: string }
+        code: { type: string }
+        name: { type: string }
+        category: { type: string }
+        owner: { type: string }
+        version: { type: integer, minimum: 1 }
+        status: { $ref: '#/components/schemas/PlanogramStatus' }
+        storeIds: { type: array, items: { type: string } }
+        updatedAt: { type: string, format: date-time }
+        projectId: { type: string }
+        hasDocument: { type: boolean }
+        latestApproval:
+          type: object
+          required: [id, status, comment]
+          properties:
+            id: { type: string }
+            status: { $ref: '#/components/schemas/ApprovalStatus' }
+            comment: { type: string }
+    DraftCreate:
+      type: object
+      required: [name, storeId]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 120 }
+        projectId: { type: string, minLength: 1, maxLength: 150 }
+        storeId: { type: string, minLength: 1, maxLength: 150 }
+        assignmentId: { type: string, minLength: 1, maxLength: 150 }
+        category: { type: string, minLength: 1, maxLength: 120 }
+        origin:
+          oneOf:
+            - type: object
+              required: [kind]
+              properties:
+                kind: { const: blank }
+            - $ref: '#/components/schemas/DraftCopyOrigin'
+      oneOf:
+        - required: [category, origin]
+          not: { required: [assignmentId] }
+        - required: [assignmentId]
+          not:
+            anyOf:
+              - required: [category]
+              - required: [origin]
+    DraftCopyOrigin:
+      type: object
+      required: [kind, storeId, planogramId, revision]
+      properties:
+        kind: { const: copy }
+        storeId: { type: string, minLength: 1, maxLength: 150 }
+        planogramId: { type: string, minLength: 1, maxLength: 150 }
+        revision: { type: integer, minimum: 1 }
+    PlanogramReference:
+      type: object
+      required: [id, name, code, updatedAt, revision]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        code: { type: string }
+        updatedAt: { type: string, format: date-time }
+        revision: { type: integer, minimum: 1 }
+    DraftGeometry:
+      type: object
+      required: [dimensions, modules]
+      properties:
+        dimensions:
+          type: object
+          description: Envoltória em milímetros calculada a partir das gôndolas no editor.
+          required: [width, height, depth]
+          properties:
+            width: { type: number, minimum: 0.01, maximum: 90071992547409.9, multipleOf: 0.01 }
+            height: { type: number, minimum: 0.01, maximum: 30000, multipleOf: 0.01 }
+            depth: { type: number, minimum: 0.01, maximum: 30000, multipleOf: 0.01 }
+        modules: { type: array, items: { $ref: '#/components/schemas/DraftModule' } }
+    DraftModule:
+      type: object
+      required: [id, name, x, width, height, depth, shelves]
+      properties:
+        id: { type: string, minLength: 1, maxLength: 150 }
+        name: { type: string, minLength: 1, maxLength: 80 }
+        x: { type: number, minimum: 0, maximum: 90071992547409.9, multipleOf: 0.01 }
+        width: { type: number, minimum: 0.01, maximum: 30000, multipleOf: 0.01 }
+        height: { type: number, minimum: 0.01, maximum: 30000, multipleOf: 0.01 }
+        depth: { type: number, minimum: 0.01, maximum: 30000, multipleOf: 0.01 }
+        shelves: { type: array, items: { $ref: '#/components/schemas/FixtureShelf' } }
+    DraftEquipment:
+      type: object
+      required: [name, geometry]
+      properties:
+        fixtureId: { type: string }
+        assignmentId: { type: string }
+        name: { type: string }
+        aisle: { type: string }
+        position: { type: string }
+        geometry:
+          allOf:
+            - $ref: '#/components/schemas/DraftGeometry'
+            - type: object
+              required: [revision]
+              properties:
+                revision: { type: string }
+    PlacementFields:
+      type: object
+      required: [id, productId, shelfId, x, rotation, facings, rows, stacks]
+      properties:
+        id: { type: string, minLength: 1, maxLength: 150 }
+        productId: { type: string, minLength: 1, maxLength: 150 }
+        shelfId: { type: string, minLength: 1, maxLength: 150 }
+        x: { type: number, minimum: 0, maximum: 30000, multipleOf: 0.01 }
+        rotation: { type: integer, enum: [0, 90] }
+        facings: { type: integer, minimum: 1, maximum: 100 }
+        rows: { type: integer, minimum: 1, maximum: 100 }
+        stacks: { type: integer, minimum: 1, maximum: 100 }
+    Placement:
+      allOf:
+        - $ref: '#/components/schemas/PlacementFields'
+        - type: object
+          required: [product]
+          properties:
+            product:
+              type: object
+              required: [sku, name, dimensions]
+              properties:
+                sku: { type: string }
+                name: { type: string }
+                dimensions: { $ref: '#/components/schemas/FixtureDimensions' }
+    DraftRevision:
+      type: object
+      required: [revision]
+      properties:
+        revision: { type: integer, minimum: 1 }
+    DraftWrite:
+      type: object
+      required: [revision, placements]
+      properties:
+        revision: { type: integer, minimum: 1 }
+        geometry: { $ref: '#/components/schemas/DraftGeometry' }
+        placements:
+          type: array
+          maxItems: 500
+          items:
+            allOf:
+              - $ref: '#/components/schemas/PlacementFields'
+              - type: object
+                properties:
+                  copiedFrom:
+                    type: string
+                    minLength: 1
+                    maxLength: 150
+                    description: ID opcional da exposição salva no mesmo documento que fornece as medidas de produto da cópia.
+    DraftDocument:
+      type: object
+      required: [schemaVersion, units, revision, storeId, equipment, placements]
+      properties:
+        schemaVersion: { const: 1 }
+        units: { const: mm }
+        revision: { type: integer, minimum: 1 }
+        storeId: { type: string }
+        equipment: { $ref: '#/components/schemas/DraftEquipment' }
+        source: { $ref: '#/components/schemas/DraftCopyOrigin' }
+        placements:
+          { type: array, maxItems: 500, items: { $ref: '#/components/schemas/Placement' } }
+    PlanogramDraft:
+      type: object
+      required: [planogram, document]
+      properties:
+        planogram: { $ref: '#/components/schemas/Planogram' }
+        projectStatus: { $ref: '#/components/schemas/ProjectStatus' }
+        document: { $ref: '#/components/schemas/DraftDocument' }
+    ApprovalStatus:
+      type: string
+      enum: [pending, approved, returned]
+    Approval:
+      type: object
+      required:
+        [
+          id,
+          planogramId,
+          name,
+          code,
+          storeId,
+          storeName,
+          draftRevision,
+          status,
+          submittedBy,
+          submittedAt,
+          decidedBy,
+          decidedAt,
+          comment,
+        ]
+      properties:
+        id: { type: string }
+        planogramId: { type: string }
+        name: { type: string }
+        code: { type: string }
+        storeId: { type: string }
+        storeName: { type: string }
+        draftRevision: { type: integer, minimum: 1 }
+        status: { $ref: '#/components/schemas/ApprovalStatus' }
+        submittedBy: { type: string }
+        submittedAt: { type: string, format: date-time }
+        decidedBy: { type: [string, 'null'] }
+        decidedAt: { type: [string, 'null'], format: date-time }
+        comment: { type: string, maxLength: 500 }
+    ApprovalDetail:
+      allOf:
+        - $ref: '#/components/schemas/Approval'
+        - type: object
+          required: [document]
+          properties:
+            document: { $ref: '#/components/schemas/DraftDocument' }
+    FixtureType:
+      type: string
+      enum: [gondola, endcap, cooler, freezer, display]
+    FixtureDimensions:
+      type: object
+      required: [width, height, depth]
+      properties:
+        width: { type: number, exclusiveMinimum: 0, maximum: 30000 }
+        height: { type: number, exclusiveMinimum: 0, maximum: 30000 }
+        depth: { type: number, exclusiveMinimum: 0, maximum: 30000 }
+    FixtureFields:
+      type: object
+      required: [code, name, type, dimensions, shelfCount, active]
+      properties:
+        code: { type: string, minLength: 1, maxLength: 30 }
+        name: { type: string, minLength: 1, maxLength: 120 }
+        type: { $ref: '#/components/schemas/FixtureType' }
+        dimensions: { $ref: '#/components/schemas/FixtureDimensions' }
+        shelfCount: { type: integer, minimum: 0, maximum: 200 }
+        active: { type: boolean }
+    Fixture:
+      allOf:
+        - $ref: '#/components/schemas/FixtureFields'
+        - type: object
+          required: [id, updatedAt]
+          properties:
+            id: { type: string }
+            updatedAt: { type: string, format: date-time }
+            geometryConfigured: { type: boolean }
+    FixturePart:
+      type: object
+      required: [id, name, x, width, depth]
+      properties:
+        id: { type: string, minLength: 1, maxLength: 150 }
+        name: { type: string, minLength: 1, maxLength: 80 }
+        x: { type: number, minimum: 0, maximum: 30000, multipleOf: 0.01 }
+        width: { type: number, minimum: 0.01, maximum: 30000, multipleOf: 0.01 }
+        depth: { type: number, minimum: 0.01, maximum: 30000, multipleOf: 0.01 }
+    FixtureShelf:
+      allOf:
+        - $ref: '#/components/schemas/FixturePart'
+        - type: object
+          required: [elevation, thickness, capacityKg]
+          properties:
+            elevation: { type: number, minimum: 0, maximum: 30000, multipleOf: 0.01 }
+            thickness: { type: number, minimum: 0.01, maximum: 30000, multipleOf: 0.01 }
+            capacityKg: { type: [number, 'null'], minimum: 0.01, maximum: 30000, multipleOf: 0.01 }
+    FixtureModule:
+      allOf:
+        - $ref: '#/components/schemas/FixturePart'
+        - type: object
+          required: [height, shelves]
+          properties:
+            height: { type: number, minimum: 0.01, maximum: 30000, multipleOf: 0.01 }
+            shelves:
+              { type: array, maxItems: 200, items: { $ref: '#/components/schemas/FixtureShelf' } }
+    FixtureGeometryWrite:
+      type: object
+      required: [revision, modules]
+      properties:
+        revision: { type: string, minLength: 1 }
+        modules:
+          {
+            type: array,
+            minItems: 1,
+            maxItems: 30,
+            items: { $ref: '#/components/schemas/FixtureModule' },
+          }
+    FixtureGeometry:
+      allOf:
+        - $ref: '#/components/schemas/FixtureGeometryWrite'
+        - type: object
+          required: [dimensions, configured]
+          properties:
+            dimensions: { $ref: '#/components/schemas/FixtureDimensions' }
+            configured: { type: boolean }
+    StoreFixtureFields:
+      type: object
+      required: [fixtureId, aisle, position, category, active]
+      properties:
+        fixtureId: { type: string, minLength: 1 }
+        aisle: { type: string, minLength: 1, maxLength: 60 }
+        position: { type: string, minLength: 1, maxLength: 40 }
+        category: { type: string, maxLength: 120 }
+        active: { type: boolean, description: Indica se a alocação deve ficar ativa. }
+    StoreFixture:
+      allOf:
+        - $ref: '#/components/schemas/Fixture'
+        - type: object
+          required:
+            [
+              assignmentId,
+              assignmentRevision,
+              assignmentActive,
+              modelActive,
+              aisle,
+              position,
+              category,
+            ]
+          properties:
+            assignmentId: { type: string }
+            assignmentRevision: { type: integer, minimum: 1 }
+            assignmentActive: { type: boolean }
+            modelActive: { type: boolean }
+            active: { type: boolean, description: Situação efetiva da alocação e do modelo. }
+            aisle: { type: string }
+            position: { type: string }
+            category: { type: string }
+    PageFields:
+      type: object
+      required: [total, page, pageSize]
+      properties:
+        total: { type: integer, minimum: 0 }
+        page: { type: integer, minimum: 1 }
+        pageSize: { type: integer, minimum: 1, maximum: 100 }
+    CategoryFields:
+      type: object
+      required: [name, description, active]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 120 }
+        description: { type: string, maxLength: 500 }
+        active: { type: boolean }
+    Category:
+      allOf:
+        - $ref: '#/components/schemas/CategoryFields'
+        - type: object
+          required: [id, productCount, updatedAt]
+          properties:
+            id: { type: string }
+            productCount: { type: integer, minimum: 0 }
+            updatedAt: { type: string, format: date-time }
+    ImageFields:
+      type: object
+      required: [name, altText, active]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 120 }
+        altText: { type: string, maxLength: 200 }
+        active: { type: boolean }
+    CatalogImage:
+      allOf:
+        - $ref: '#/components/schemas/ImageFields'
+        - type: object
+          required: [id, fileName, mimeType, size, productCount, createdAt, updatedAt]
+          properties:
+            id: { type: string }
+            fileName: { type: string }
+            mimeType: { enum: [image/png, image/jpeg, image/webp] }
+            size: { type: integer, minimum: 1 }
+            productCount: { type: integer, minimum: 0 }
+            createdAt: { type: string, format: date-time }
+            updatedAt: { type: string, format: date-time }
+    ImagePosition:
+      enum: [front, side, top, back]
+    ProductImage:
+      type: object
+      required: [position, image]
+      properties:
+        position: { $ref: '#/components/schemas/ImagePosition' }
+        image: { $ref: '#/components/schemas/CatalogImage' }
+    ImageUsage:
+      type: object
+      required: [productId, sku, productName, positions]
+      properties:
+        productId: { type: string }
+        sku: { type: string }
+        productName: { type: string }
+        positions: { type: array, items: { $ref: '#/components/schemas/ImagePosition' } }
+    QuerySource:
+      enum: [products, assortment]
+    ProductQueryColumn:
+      enum:
+        [sku, name, ean, category, brand, supplier, unit, active, width, height, depth, updatedAt]
+    AssortmentQueryColumn:
+      enum: [storeName, storeCode, sku, name, ean, category, brand, unit, stock, price, active]
+    QueryRequest:
+      type: object
+      additionalProperties: false
+      required: [source, columns, filters, sort, page, pageSize]
+      properties:
+        source: { $ref: '#/components/schemas/QuerySource' }
+        columns: { type: array, minItems: 1, uniqueItems: true, items: { type: string } }
+        filters: { type: object }
+        sort:
+          type: object
+          additionalProperties: false
+          required: [column, direction]
+          properties:
+            column: { type: string }
+            direction: { enum: [asc, desc] }
+        page: { type: integer, minimum: 1 }
+        pageSize: { type: integer, minimum: 1, maximum: 100 }
+      allOf:
+        - if:
+            properties:
+              source: { const: products }
+          then:
+            properties:
+              filters: { $ref: '#/components/schemas/ProductQueryFilters' }
+              columns: { items: { $ref: '#/components/schemas/ProductQueryColumn' } }
+              sort:
+                properties:
+                  column: { $ref: '#/components/schemas/ProductQueryColumn' }
+          else:
+            properties:
+              filters: { $ref: '#/components/schemas/AssortmentQueryFilters' }
+              columns: { items: { $ref: '#/components/schemas/AssortmentQueryColumn' } }
+              sort:
+                properties:
+                  column: { $ref: '#/components/schemas/AssortmentQueryColumn' }
+    BaseQueryFilters:
+      type: object
+      properties:
+        search: { type: string, minLength: 1, maxLength: 200 }
+        category: { type: string, minLength: 1, maxLength: 200 }
+        brand: { type: string, minLength: 1, maxLength: 200 }
+        status: { enum: [active, inactive] }
+    ProductQueryFilters:
+      type: object
+      allOf:
+        - $ref: '#/components/schemas/BaseQueryFilters'
+      unevaluatedProperties: false
+      properties:
+        supplier: { type: string, minLength: 1, maxLength: 200 }
+        dimensions: { enum: [complete, missing] }
+    AssortmentQueryFilters:
+      type: object
+      allOf:
+        - $ref: '#/components/schemas/BaseQueryFilters'
+      unevaluatedProperties: false
+      properties:
+        storeIds: { type: array, items: { type: string, minLength: 1 } }
+        stock: { enum: [in_stock, out_of_stock] }
+        minPrice: { type: number, minimum: 0 }
+        maxPrice: { type: number, minimum: 0 }
+    QueryOptions:
+      type: object
+      required: [categories, brands, suppliers, stores]
+      properties:
+        categories: { type: array, items: { type: string } }
+        brands: { type: array, items: { type: string } }
+        suppliers: { type: array, items: { type: string } }
+        stores:
+          type: array
+          items:
+            type: object
+            required: [id, name, code]
+            properties:
+              id: { type: string }
+              name: { type: string }
+              code: { type: string }
+    QueryPage:
+      type: object
+      required: [items, total, page, pageSize]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/QueryRow' } }
+        total: { type: integer, minimum: 0 }
+        page: { type: integer, minimum: 1 }
+        pageSize: { type: integer, minimum: 1, maximum: 100 }
+    QueryRow:
+      type: object
+      required: [id, productId, values]
+      properties:
+        id: { type: string }
+        productId: { type: string }
+        storeId: { type: string }
+        values:
+          type: object
+          description: Projeção dos valores das colunas selecionadas.
+          propertyNames:
+            anyOf:
+              - $ref: '#/components/schemas/ProductQueryColumn'
+              - $ref: '#/components/schemas/AssortmentQueryColumn'
+          additionalProperties: { type: [string, number, boolean, 'null'] }
+    CsvOptions:
+      type: object
+      required: [delimiter, decimal, encoding]
+      properties:
+        delimiter: { enum: [';', ','] }
+        decimal: { enum: [',', '.'] }
+        encoding: { enum: [utf-8, windows-1252] }
+    ImportPagination:
+      type: object
+      required: [total, page, pageSize]
+      properties:
+        total: { type: integer, minimum: 0 }
+        page: { type: integer, minimum: 1 }
+        pageSize: { type: integer, minimum: 1 }
+    ImportStatus:
+      enum: [uploaded, validated, processing, completed, completed_with_errors, failed]
+    ImportSummary:
+      type: object
+      required:
+        [id, type, fileName, status, createdBy, createdAt, updatedAt, finishedAt, total, result]
+      properties:
+        id: { type: string }
+        type: { const: products }
+        fileName: { type: string }
+        status: { $ref: '#/components/schemas/ImportStatus' }
+        createdBy: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        finishedAt: { type: [string, 'null'], format: date-time }
+        total: { type: integer, minimum: 0 }
+        result:
+          type: [object, 'null']
+          required: [inserted, updated, skipped]
+          properties:
+            inserted: { type: integer, minimum: 0 }
+            updated: { type: integer, minimum: 0 }
+            skipped: { type: integer, minimum: 0 }
+    ProductImportField:
+      enum: [sku, name, category, brand, supplier, ean, unit, width, height, depth, active]
+    ImportMapping:
+      type: object
+      propertyNames: { $ref: '#/components/schemas/ProductImportField' }
+      additionalProperties: { type: integer, minimum: 0 }
+    ImportJob:
+      allOf:
+        - $ref: '#/components/schemas/ImportSummary'
+        - type: object
+          required: [options, columns, sample, suggestedMapping, mapping, validation, failure]
+          properties:
+            createCategories: { type: boolean }
+            options: { $ref: '#/components/schemas/CsvOptions' }
+            columns: { type: array, items: { type: string } }
+            sample:
+              type: array
+              maxItems: 5
+              items:
+                type: object
+                required: [line, cells]
+                properties:
+                  line: { type: integer, minimum: 1 }
+                  cells: { type: array, items: { type: string } }
+            suggestedMapping: { $ref: '#/components/schemas/ImportMapping' }
+            mapping:
+              anyOf:
+                - $ref: '#/components/schemas/ImportMapping'
+                - { type: 'null' }
+            validation:
+              type: [object, 'null']
+              required: [revision, inserted, updated, invalid]
+              properties:
+                revision: { type: integer, minimum: 1 }
+                inserted: { type: integer, minimum: 0 }
+                updated: { type: integer, minimum: 0 }
+                invalid: { type: integer, minimum: 0 }
+            failure: { type: [string, 'null'] }
+    ImportRow:
+      type: object
+      required: [line, sku, name, category, action, errors, product]
+      properties:
+        line: { type: integer, minimum: 1 }
+        sku: { type: string }
+        name: { type: string }
+        category: { type: string }
+        action: { enum: [insert, update, invalid] }
+        errors:
+          type: array
+          items:
+            type: object
+            required: [field, message]
+            properties:
+              field:
+                anyOf:
+                  - $ref: '#/components/schemas/ProductImportField'
+                  - { type: 'null' }
+              message: { type: string }
+        product:
+          {
+            type: [object, 'null'],
+            description: ProductFields normalizado para linhas válidas conforme contracts/operations.ts,
+          }
+    StoreFields:
+      type: object
+      required: [code, name, banner, region, city, state, format, salesArea, owner, active, notes]
+      properties:
+        code: { type: string, minLength: 1, maxLength: 30 }
+        name: { type: string, minLength: 2, maxLength: 120 }
+        banner: { type: string }
+        region: { type: string }
+        city: { type: string }
+        state: { type: string, pattern: '^[A-Z]{2}$' }
+        format: { type: string }
+        salesArea: { type: number, exclusiveMinimum: 0 }
+        owner: { type: string }
+        active: { type: boolean }
+        notes: { type: string, maxLength: 500 }
+    Store:
+      allOf:
+        - $ref: '#/components/schemas/StoreFields'
+        - type: object
+          required: [id, clusterIds]
+          properties:
+            id: { type: string }
+            clusterIds: { type: array, items: { type: string }, readOnly: true }
+    ClusterBasis:
+      type: string
+      enum: [size, region, banner, sales, format, assortment, profile, fixtures, custom]
+    ClusterFields:
+      type: object
+      required: [name, description, basis, storeIds]
+      properties:
+        name: { type: string, minLength: 2, maxLength: 100 }
+        description: { type: string, maxLength: 500 }
+        basis: { $ref: '#/components/schemas/ClusterBasis' }
+        storeIds: { type: array, items: { type: string } }
+    Cluster:
+      allOf:
+        - $ref: '#/components/schemas/ClusterFields'
+        - type: object
+          required: [id, revision, updatedAt]
+          properties:
+            id: { type: string }
+            revision: { type: integer, minimum: 1 }
+            updatedAt: { type: string, format: date-time }
+    Session:
+      type: object
+      required: [user, companies, activeCompanyId]
+      properties:
+        activeCompanyId: { type: [string, 'null'] }
+        user:
+          type: object
+          required: [id, name, email]
+          properties:
+            id: { type: string }
+            name: { type: string }
+            email: { type: string, format: email }
+        companies:
+          type: array
+          items:
+            type: object
+            required: [id, name, initials, role, permissions]
+            properties:
+              id: { type: string }
+              name: { type: string }
+              initials: { type: string }
+              role: { type: string }
+              permissions: { type: array, items: { type: string } }

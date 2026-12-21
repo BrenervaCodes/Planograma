@@ -1,0 +1,252 @@
+# Progresso
+
+## Conexão com GitHub e VS Code
+
+- Repositório local inicializado com `origin` em `https://github.com/BrenervaCodes/Projeto_Planograma.git`; `main` acompanha `origin/main` e preserva o histórico existente.
+- Frontend anterior substituído pela versão React e TypeScript do workspace. `backend/`, `docs/superpowers/plans/` e `.github/workflows/` preservados a partir da revisão `b91f3a7d461a8db3103db97d26c6d4d2d36b8572`.
+- VS Code configurado para detectar o Git instalado e o repositório. Extensões oficiais do GitHub recomendadas no workspace. O workflow preservado continua com execução manual.
+- A integração real com o backend preservado permanece pendente. Esta entrega não altera contratos nem o comportamento da aplicação.
+- ESLint, TypeScript, 59 testes Vitest e build de produção passaram. Os 65 arquivos JavaScript distribuídos não contêm os marcadores de fixtures conferidos. O Node 26 emitiu avisos sobre `localStorage` nos testes e o Rollup emitiu avisos de comentários de dependências; os comandos terminaram com sucesso.
+- Os 42 cenários Playwright passaram, incluindo as verificações de largura em 390 × 844. A captura do editor revisada mostra os controles contidos na largura da página e foco visível. A execução precisou ocorrer fora do isolamento para iniciar o servidor local e o navegador.
+- O VS Code reconheceu o workspace, a branch `main`, `origin/main` e o histórico no painel de código-fonte. A cópia de segurança do histórico anterior foi validada com `git bundle verify`.
+
+## Escopo atual
+
+O aplicativo abre em **Planogramas** e o menu principal oferece **Planogramas, Aprovações, Lojas, Importação de produtos e Perfis e permissões**. A loja selecionada em Planogramas define onde listar e salvar. O cadastro usa nome, categoria dos produtos e uma origem.
+
+Os atalhos **Modelos de equipamento** foram retirados de Lojas e de sua aba de equipamentos. O serviço não integra a oferta atual do SaaS. Os endereços anteriores conservam os dados e fluxos existentes.
+
+- **Novo modelo.** O editor abre com uma gôndola de 1,30 m e cinco prateleiras prontas para receber produtos. A área cresce com rolagem horizontal, na escala do zoom selecionado. Excluir uma gôndola fecha o vão. As medidas e ações de gôndolas e prateleiras ficam no painel lateral.
+- **Montagem.** O arraste do catálogo e a transferência pelo desenho inserem antes, entre ou depois dos produtos existentes com prévia dos vizinhos abrindo espaço. A transferência também fecha o vão na origem e preserva os dados da exposição. O botão de adicionar usa o primeiro espaço válido da esquerda. Setas movem a prateleira selecionada, Delete exclui e Ctrl+C/Ctrl+V copiam um produto ou a disposição de uma prateleira. A colagem mantém as posições relativas e passa pela validação de espaço.
+- **Fechamento de espaços.** Remover uma exposição ou transferi-la pelo desenho ou por Propriedades faz os produtos à direita fecharem o espaço na origem, em ordem horizontal. Desfazer e refazer recuperam o conjunto completo da operação. O deslocamento animado respeita a preferência por movimento reduzido.
+- **Ordem dos produtos.** Arrastar uma exposição na mesma prateleira permite inseri-la entre os vizinhos. A prévia abre espaço para a nova ordem e soltar confirma o conjunto. A operação funciona em tela normal e em tela cheia, com desfazer, refazer e gravação.
+- **Seleção de grupo.** Ctrl+clique ou Cmd+clique alterna produtos na seleção. Arrastar um selecionado transfere o grupo em ordem visual, abrindo espaço no destino e fechando os vãos nas origens. O conjunto é confirmado e validado como uma operação do histórico, inclusive em tela cheia.
+- **Seleção por intervalo.** Shift+clique seleciona do primeiro ao último produto na ordem visual. Repetir o gesto amplia ou reduz o intervalo mantendo a âncora. Ctrl+Shift+clique acrescenta um intervalo à seleção, que segue disponível para as ações em grupo.
+- **Frentes pelo teclado.** Com um ou vários produtos selecionados, as teclas de 1 a 9 definem o mesmo total de frentes em cada um. As setas → e ← acrescentam ou retiram uma frente de cada produto, respeitando o mínimo de uma. Os produtos mantêm suas prateleiras e sua ordem, com os vizinhos abrindo ou fechando espaço. O documento completo é validado e confirmado como uma única etapa de desfazer/refazer, inclusive em tela cheia. A falta de espaço em qualquer prateleira recusa a alteração inteira. Shift+seta no produto focado mantém o deslocamento horizontal de 10 mm.
+- **Cópia de grupo.** Ctrl+C copia os produtos selecionados em ordem visual. Ctrl+V insere o grupo no início da prateleira escolhida ou antes do produto selecionado, abrindo espaço entre os vizinhos. A colagem preserva as origens, gera novos IDs e conserva frentes, orientação, fileiras e pilhas. Funciona em tela cheia e participa de desfazer e refazer como uma operação.
+- **Exclusão de grupo.** Delete remove todos os produtos selecionados em uma ação, inclusive em prateleiras e gôndolas diferentes. Os restantes fecham os vãos mantendo a ordem. A exclusão funciona em tela normal e em tela cheia, com desfazer e refazer do conjunto completo. Campos de formulário conservam o comportamento de edição do Delete.
+- **Recorte de grupo.** Ctrl+X marca os produtos selecionados para recorte, em ordem visual. Ctrl+V confirma a transferência dos mesmos IDs, fecha os vãos nas origens e abre espaço no destino. Os produtos permanecem na origem até uma colagem válida. Esc ou Cancelar recorte cancela a marcação; uma colagem válida consome o recorte. A operação funciona em tela normal e em tela cheia, com desfazer/refazer do movimento inteiro.
+- **Navegação no desenho.** A rodinha ajusta o zoom sob o cursor e o arraste de uma área vazia desloca a vista nos dois eixos. Os gestos ficam disponíveis também em tela cheia.
+- **Fotos.** A lista compacta mostra o nome e a miniatura do cadastro. O campo Pesquisar produtos filtra o catálogo. A vista frontal prioriza a foto dessa posição e repete a miniatura de acordo com as frentes e pilhas da exposição. Produtos sem foto continuam identificáveis pelo SKU na prateleira.
+- **Exportação.** O editor baixa um PDF com a vista frontal em A4, a identificação da loja e a revisão. A lista de montagem traz o nome, o SKU e o total de frentes por produto em cada prateleira. As páginas mantêm a escala do desenho e dividem os layouts largos entre gôndolas inteiras. O arquivo registra alterações locais quando há mudanças pendentes.
+- **Planogramas existentes.** O detalhe da loja dá acesso às ações do documento salvo conforme a permissão e o status. Um rascunho abre diretamente para edição. Um aprovado pode voltar a rascunho em nova versão com o histórico de aprovação disponível. Duplicar cria um rascunho independente na mesma loja. Excluir pede confirmação e retorna à lista da loja.
+- **Layout do editor.** Tela normal e tela cheia compartilham a vista ampla com catálogo compacto, propriedades sobrepostas, modo foco e ajuste à tela. As gôndolas ficam centralizadas quando cabem na área disponível. Em telas estreitas, o catálogo abre pelo botão **Produtos**. As verificações de encaixe ocorrem durante a edição e a gravação.
+- **Referência.** O cadastro permite selecionar uma loja e um planograma da categoria com estrutura salva. O novo rascunho recebe uma cópia independente da disposição, associada à loja de destino.
+- **Categorias.** A seleção vem dos produtos ativos do catálogo. A importação pode cadastrar novas categorias do CSV quando autorizada, junto às linhas válidas.
+- **Aprovações.** O editor envia a revisão salva para a fila de pendentes. Uma pessoa com permissão de aprovação pode consultar a disposição enviada, aprovar ou devolver com motivo. Concluídas registra as decisões. O editor reabre para ajustes após a devolução.
+- **Perfis.** A página exibe os acessos do perfil autenticado. A demonstração oferece contas separadas de planogramador e aprovadora na Rede Horizonte.
+
+## Entregue
+
+- Fundação React, TypeScript strict e Vite, com navegação privada, carregamento por rota, tema corporativo e layout responsivo.
+- Sessão demonstrativa de duas empresas, usuários e permissões distintos. Login, telas de desafio, recuperação, primeiro acesso, convite, seleção de empresa, sessão expirada, bloqueio e acesso negado.
+- Troca de empresa que remove o contexto anterior, cancelamento de consultas, seleção multiloja e filtros de período, regional, bandeira, categoria, cluster e responsável.
+- Dashboard com indicadores, séries de execução, distribuição, registros recentes e trilha de atividade. Operadores recebem uma apresentação adequada ao seu perfil.
+- Consultas paginadas de planogramas e publicações, detalhe de planograma, cadastro e edição de lojas, consulta de permissões e central de notificações.
+- Cliente de API, contratos, mocks controlados por ambiente e documentação técnica para integração.
+- **Fase 2 · Lojas.** Detalhe com as abas Visão geral, Equipamentos, Sortimento, Planogramas, Publicações, Execuções e Indicadores. A lista oferece filtros por regional, bandeira e cluster, seleção multiloja e comparação de características. O cadastro preserva os vínculos de cluster durante a edição.
+- **Fase 2 · Clusters.** Busca, critério de agrupamento, criação, edição e composição com lojas de diferentes regionais. O detalhe compara as lojas participantes e consulta seus planogramas. O mock valida o escopo das lojas e a revisão da alteração antes de aplicar a composição.
+- **Fase 2 · Catálogo.** Consulta, detalhe, criação, edição e inativação de produtos e modelos básicos de equipamentos, com SKU, GTIN opcional, dimensões e prateleiras conforme o recurso. A projeção por loja consulta sortimento e equipamentos alocados nos mocks.
+- **Fase 2 · Importação CSV de produtos.** Envio com configuração de separadores e codificação, sugestão e revisão do mapeamento, prévia, validação paginada por linha e confirmação. A execução simulada insere e atualiza pelo SKU, guarda erros e contagens no histórico e usa o mesmo catálogo dos cadastros manuais.
+- **Fase 2 · Central de consultas.** As fontes Produtos e Sortimento permitem combinar filtros, escolher colunas, alterar a ordenação, configurar linhas por página e navegar pelos resultados. O sortimento cruza filtros locais com a seleção multiloja. A API simulada filtra, ordena, pagina e projeta sobre os dados existentes.
+- **Fase 2 · Categorias e biblioteca de imagens.** Cadastro, renomeação, inativação e reativação de categorias, com reflexo no catálogo, no sortimento e na importação CSV. Biblioteca em grade ou lista com upload, prévia, busca, atualização de metadados e arquivamento. O produto permite vincular, substituir e remover imagens nas posições frontal, lateral, superior e traseira. A biblioteca também permite vincular por SKU ou GTIN.
+- **Fase 2 · Geometria e alocação de equipamentos.** Configuração de módulos e prateleiras com vista frontal em escala, medidas, capacidade informativa e validação de limites e sobreposições. A aba Equipamentos de cada loja permite criar, editar, inativar e reativar alocações por corredor e posição. O catálogo e as lojas refletem a geometria atual do modelo. A revisão protege alterações concorrentes. [Geometria e alocação](FIXTURE_GEOMETRY.md).
+- **Fase 3 · Projetos.** Lista paginada, busca, filtros, cadastro, edição, duplicação de cadastro e arquivamento. O detalhe reúne lojas, clusters, responsáveis, prioridade, prazos e planogramas associados. As edições usam revisão e preservam lojas com planogramas vinculados.
+- **Fase 3 · Primeira versão do editor.** Criação de rascunho a partir de uma alocação ativa com prateleiras configuradas na loja do projeto. A área em escala oferece seleção, arraste horizontal, coordenadas, ajuste de frentes, fileiras, pilhas e orientação. O motor valida limites e colisões. O editor suporta desfazer, refazer, validar, salvar e reabrir o rascunho. [Motor](PLANOGRAM_ENGINE.md) e [documento](PLANOGRAM_SCHEMA.md).
+
+## Em andamento e pendências
+
+O escopo ativo concentra-se na criação e na aprovação de planogramas. A capacidade em quilogramas depende do cadastro de peso de embalagem. A produção depende da API para autenticação, persistência, gestão de perfis e validações definitivas.
+
+## Dependências externas
+
+A produção depende da API real, autenticação por cookies, política CSRF/CORS, autorização por recurso e revisão dos contratos. SLAs, virtualização e desempenho com milhares de elementos aguardam o catálogo e os componentes gráficos das próximas fases. O projeto reconhece a origem simulada dos indicadores e operações em desenvolvimento.
+
+## Verificação das frentes com as setas
+
+- ESLint, TypeScript, build de produção, 59 testes Vitest e 42 cenários Playwright no Edge passaram. Os 65 arquivos JavaScript distribuídos foram conferidos sem worker ou dados de demonstração.
+- O novo cenário ajusta contagens diferentes com → e ← em produtos não consecutivos e prateleiras diferentes. Confere o incremento ou decremento relativo, a ordem dos produtos e o reposicionamento dos vizinhos. Desfazer/refazer recupera a alteração inteira.
+- O mínimo de uma frente conserva o item no limite e permite reduzir os demais selecionados. Repetir uma redução sem efeito não cria etapa no histórico. A falta de espaço em uma das prateleiras recusa o grupo inteiro. As setas dentro do campo de frentes conservam a edição local do formulário.
+- O cenário confere repetição de tecla, seleção com Ctrl e Shift, produto focado, tela cheia e cancelamento de uma prévia de arraste antes do ajuste. A gravação e a reabertura mantêm IDs, contagens, fileiras e orientação lateral pelo contrato existente. A regressão anterior de Shift+seta continua conferindo o deslocamento horizontal de 10 mm.
+- A captura em 390 × 844 foi revisada: três produtos selecionados, confirmação da redução das frentes, vizinhos dentro das prateleiras e foco visível na área gráfica, sem aumento da largura da página.
+- O teste do motor cobre diferenças entre contagens, precisão decimal, orientação lateral, referência de cópia, limites de 1 e 100, ordem de seleção invertida e imutabilidade dos dados de entrada.
+
+## Verificação das frentes em grupo
+
+- ESLint, TypeScript, build de produção, 58 testes Vitest e 41 cenários Playwright no Edge passaram. Os 65 arquivos JavaScript distribuídos foram conferidos sem worker ou dados de demonstração.
+- O novo cenário define três frentes em produtos não consecutivos de duas prateleiras, aumentando e reduzindo contagens ao mesmo tempo. Confere a ordem dos produtos, os vizinhos reposicionados, os IDs e os dados preservados. Um único desfazer/refazer recupera todas as frentes e posições.
+- Uma tentativa que cabe na primeira prateleira e excede a largura da segunda é recusada integralmente, conservando o documento salvo. A digitação no campo de frentes continua restrita ao formulário. Repetir o valor já aplicado não cria outra etapa no histórico.
+- O cenário confere todas as teclas de 1 a 9 em um grupo, seleção com Ctrl e Shift, tela cheia e cancelamento de uma prévia de arraste antes de alterar as frentes. A gravação e a reabertura mantêm os mesmos IDs, fileiras e orientação lateral pelo contrato existente.
+- A captura em 390 × 844 foi revisada: indicação dos três produtos selecionados, mensagem de frentes aplicadas ao grupo e vizinhos contidos nas prateleiras, sem aumento da largura da página.
+- O teste do motor cobre o cálculo conjunto que cabe mesmo quando aumentar isoladamente o primeiro produto excederia a largura. Inclui centésimos de milímetro, ordem de seleção invertida, prefixos e prateleiras sem alteração, referência de cópia, recusa de IDs ausentes ou repetidos e imutabilidade dos dados de entrada.
+
+## Verificação dos atalhos de frentes, intervalo e menu de Lojas
+
+- ESLint, TypeScript, build de produção, 57 testes Vitest e 40 cenários Playwright no Edge passaram. Os 65 arquivos JavaScript distribuídos foram conferidos sem worker ou dados de demonstração.
+- O cenário de frentes confere todas as teclas de 1 a 9 como valores absolutos, aumento e redução, deslocamento dos vizinhos e conservação da posição inicial. Inclui edição de um produto intermediário, rejeição por falta de largura, desfazer/refazer, gravação e reabertura com os mesmos IDs.
+- Essa entrega inicialmente limitava o atalho à seleção individual; a ampliação para grupos está registrada na verificação mais recente. O cenário confere a digitação no campo de frentes, tela cheia, um evento de teclado numérico, a ausência de ação para zero e a largura da página em 390 × 844. O teste do motor cobre precisão decimal, orientação lateral, posições anteriores preservadas e referência de cópia.
+- O cenário de seleção confere Ctrl para incluir e retirar produtos, Shift nos dois sentidos e ajuste do intervalo com a mesma âncora. Ctrl+Shift conserva a seleção fora do intervalo. As ações de copiar, arrastar, excluir e desfazer funcionam com o grupo, inclusive entre prateleiras e em tela cheia.
+- As capturas em 390 × 844 foram revisadas: controles contidos na largura da página, indicação de seis produtos selecionados e frentes ajustadas com os vizinhos reposicionados. A seleção de intervalo conserva o rascunho salvo até uma ação de edição.
+- Os cenários de lojas conferem a ausência de Modelos de equipamento na lista e na aba de equipamentos, no desktop e no celular. O teste do cadastro anterior usa seu endereço direto para preservar a cobertura dos dados e fluxos existentes.
+
+## Verificação do recorte e da colagem em grupo
+
+- ESLint, TypeScript, build de produção, 56 testes Vitest e 38 cenários Playwright no Edge passaram. Os 65 arquivos JavaScript distribuídos foram conferidos sem worker ou dados de demonstração.
+- O novo cenário recorta três produtos não consecutivos de duas prateleiras, selecionados fora da ordem visual, e cola entre produtos existentes. Confere a ordem do grupo, o fechamento das origens, a abertura do destino e a conservação dos mesmos IDs, frentes, fileiras e orientação.
+- O recorte pendente não altera o documento. Esc e Cancelar recorte removem a marcação. A falta de destino ou de largura conserva os produtos e permite tentar novamente. Uma colagem válida consome o recorte, e repetir Ctrl+V não duplica o grupo. Um único desfazer ou refazer recupera o movimento inteiro.
+- O cenário também confere colagem no início da prateleira, tela cheia, gravação e reabertura. A revisão visual em 390 × 844 confirmou o contorno tracejado, o estado pendente e o botão de cancelamento dentro da largura da página.
+- O segundo cenário confere Ctrl+X dentro de um campo, substituição do recorte por Ctrl+C e recorte individual. Quando desfazer remove uma das exposições de origem, a colagem inteira é recusada, sem recriar o item ausente nem mover parcialmente o restante. Os testes usam os mocks e o contrato existente de `DraftWrite.placements`.
+
+## Verificação da exclusão em grupo
+
+- ESLint, TypeScript, build de produção, 56 testes Vitest e 36 cenários Playwright no Edge passaram. Os 65 arquivos JavaScript distribuídos foram conferidos sem worker ou dados de demonstração.
+- O novo cenário exclui quatro produtos não consecutivos de três prateleiras em duas gôndolas com um único Delete. Confere o fechamento dos vãos, a ordem e os IDs dos restantes e a conservação de uma prateleira sem produtos selecionados. Um único desfazer restaura o grupo, a seleção e as posições; refazer reaplica a exclusão inteira.
+- O cenário verifica a exclusão em tela normal, tela cheia e em 390 × 844, incluindo Delete durante uma prévia de arraste. Delete dentro do campo de frentes conserva os produtos e o documento. Excluir todos os produtos deixa a estrutura disponível; repetir Delete sem seleção não cria uma operação no histórico.
+- A gravação envia somente os IDs restantes e suas posições finais pelo contrato existente. A reabertura conserva as exclusões. A revisão visual em 390 × 844 confirmou os controles dentro da largura da página, as duas gôndolas no zoom escolhido e o foco visível no desenho.
+- O teste do motor cobre múltiplos vãos em várias prateleiras, frentes, orientação lateral, precisão decimal e referência de cópia. Os dados de entrada e os itens de prateleiras sem exclusão são preservados. Os testes continuam usando dados fictícios e voláteis dos mocks.
+
+## Verificação da cópia e colagem em grupo
+
+- ESLint, TypeScript, build de produção, 55 testes Vitest e 35 cenários Playwright no Edge passaram. Os 65 arquivos JavaScript distribuídos foram conferidos sem worker ou dados de demonstração.
+- O cenário copia produtos não consecutivos selecionados em ordem inversa à disposição e cola antes de um produto existente, conferindo a ordem visual e o deslocamento dos vizinhos. A origem conserva seus IDs e posições. As cópias recebem IDs independentes e mantêm frentes, fileiras e orientação capturadas, mesmo após editar e salvar a origem.
+- A colagem para uma prateleira sem largura disponível é recusada integralmente. Desfazer e refazer recuperam as cópias e as posições dos vizinhos em uma operação. Colagens repetidas conservam o grupo anterior inteiro e usam a mesma área de transferência.
+- O cenário confere tela normal, tela cheia, colagem no início da prateleira, gravação com `copiedFrom` e reabertura. A revisão visual da captura em 390 × 844 confirmou os controles dentro da largura da página e a seleção visível, com rolagem contida no editor.
+- O teste do motor confere ordem entre gôndolas e prateleiras, precisão decimal, orientação lateral e múltiplas frentes sem alterar as origens. A cópia individual e a cópia da disposição de uma prateleira seguem cobertas pela regressão existente. A área de transferência continua temporária na memória do editor, com o contrato de gravação existente.
+
+## Verificação da seleção e transferência em grupo
+
+- ESLint, TypeScript, build de produção, 54 testes Vitest e 34 cenários Playwright no Edge passaram. Os 65 arquivos JavaScript distribuídos foram conferidos sem worker ou dados de demonstração.
+- O novo cenário seleciona produtos não consecutivos com Ctrl+clique em ordem inversa à disposição e confere a alternância da seleção. Ao arrastar um deles, o grupo mantém a ordem visual, os vizinhos do destino abrem espaço e os da origem fecham os vãos durante a prévia.
+- Cancelar por Esc ou tentar inserir em uma prateleira sem espaço conserva a disposição inteira. Desfazer e refazer recuperam o movimento completo. O cenário também confere IDs, gravação, reabertura e arraste em tela cheia e em 390 × 844, com rolagem contida no editor.
+- O teste do motor cobre grupos vindos de várias prateleiras, precisão decimal, orientação lateral, múltiplas frentes e referência de cópia. IDs ausentes ou repetidos não produzem transferências parciais. A seleção permanece local e a gravação continua usando `DraftWrite.placements`.
+
+## Verificação da transferência entre produtos
+
+- ESLint, TypeScript, build de produção, 53 testes Vitest e 33 cenários Playwright no Edge passaram. O pacote de produção foi conferido sem worker ou dados de demonstração.
+- O cenário transfere um bloco entre produtos de outra prateleira e confere, na prévia, o fechamento da origem e a abertura do destino. Verifica identidade, frentes e posições, com cancelamento, desfazer e refazer.
+- A transferência para uma prateleira sem largura disponível é recusada e ambas as disposições são conservadas. O cenário também confere gravação, reabertura e arraste em tela cheia com zoom e em 390 × 844.
+- O teste do motor cobre precisão decimal, orientação lateral, múltiplas frentes, referência de cópia e a ausência de exposições duplicadas.
+
+## Verificação da inserção do catálogo entre produtos
+
+- ESLint, TypeScript, build de produção, 52 testes Vitest e 32 cenários Playwright no Edge passaram. O pacote de produção foi conferido sem worker ou dados de demonstração.
+- O cenário insere um produto entre exposições de larguras diferentes e múltiplas frentes, confere os vizinhos abrindo espaço durante a prévia e confirma as posições ao soltar. Inclui tela normal, tela cheia com zoom e reabertura em 390 × 844.
+- A prévia pode ser cancelada por Esc. Desfazer e refazer recuperam a inclusão e todos os deslocamentos. O teste também confere a recusa por falta de espaço e as posições de outra prateleira.
+- O motor foi conferido com posições em centésimos de milímetro, orientação lateral e inserções no início, no meio e no final da prateleira.
+
+## Verificação da reordenação por arraste
+
+- ESLint, TypeScript, build de produção, 51 testes Vitest e 31 cenários Playwright no Edge passaram. O pacote de produção foi conferido sem worker ou dados de demonstração.
+- A regressão usa uma prateleira de 1.300 mm totalmente preenchida por produtos de larguras diferentes e múltiplas frentes. Confere os vizinhos abrindo espaço durante a prévia e a nova ordem nos dois sentidos do arraste.
+- O cenário confirma cancelamento por Esc, desfazer, refazer, gravação e reabertura. Inclui tela normal, tela cheia e largura de 390 px, além de conferir as posições de outra prateleira.
+- O teste do motor confere precisão decimal, orientação lateral, medidas registradas e validação da altura em prateleiras sobrepostas parcialmente.
+
+## Verificação do fechamento de espaços nas prateleiras
+
+- ESLint, TypeScript, build de produção, 50 testes Vitest e 30 cenários Playwright no Edge passaram. O pacote de produção foi conferido sem worker ou dados de demonstração.
+- O cenário do editor remove uma exposição central pelo botão e por Delete, transfere pelo desenho e por Propriedades e confere as posições da origem e do destino. Também verifica desfazer, refazer, salvar e reabrir em 390 × 844.
+- A transferência para uma prateleira cheia é recusada antes de alterar a disposição. O teste do motor confere centésimos de milímetro, orientação lateral, múltiplas frentes e as exposições de outras prateleiras.
+
+## Verificação do layout unificado e do encaixe dos produtos
+
+- ESLint, TypeScript, build de produção, 49 testes Vitest e 29 cenários Playwright no Edge passaram. O cenário de reconexão dos mocks foi estabilizado com uma consulta direta antes da navegação, evitando o cancelamento da consulta inicial pelo modo estrito.
+- Em 1.536 × 900, a revisão visual confirmou duas gôndolas centralizadas nos dois eixos, com 1.031 × 555 px de área de montagem na tela normal e 1.232 × 637 px em tela cheia. A revisão também conferiu a abertura de Propriedades em 768, 390 e 320 px.
+- Os cenários do editor conferem a inclusão no primeiro espaço válido da esquerda, a transferência entre prateleiras, o encaixe nas duas bordas e o aumento de frentes perto da borda direita. O cadastro, a gravação e a aprovação continuam usando os mocks.
+
+## Verificação da navegação no desenho
+
+- ESLint, TypeScript, build de produção, 49 testes Vitest e 29 cenários Playwright no Edge passaram. O build foi conferido sem os mocks.
+- Em modo normal e em tela cheia, a regressão confere a ampliação e redução pela rodinha, a posição do desenho sob o cursor e a rolagem nos dois eixos durante o arraste do fundo.
+- A navegação foi exercitada com cinco gôndolas e verificou a ordem dos módulos, a posição do produto e o estado de rascunho salvo depois dos gestos.
+- Em 390 × 844, a rodinha em tela cheia alterou o zoom e a rolagem horizontal permaneceu dentro do desenho.
+
+## Verificação da área ampliada em tela cheia
+
+- ESLint, TypeScript e build de produção passaram. Passaram 49 testes Vitest e 28 cenários Playwright no Edge. O build foi conferido sem worker ou dados de demonstração.
+- Em uma janela de 1.440 × 900, a vista frontal ficou com 1.136 px de largura com o catálogo aberto e 1.384 px no modo foco. Abrir Propriedades manteve a largura do desenho.
+- A revisão incluiu larguras de 768, 390 e 320 px. Em telas estreitas, os atalhos da barra usam ícones com nomes acessíveis e o catálogo reabre abaixo da vista frontal. A rolagem do desenho fica contida no editor.
+- A regressão de montagem verifica arraste no desktop e no celular. O zoom ajustado permanece estável quando se acrescentam gôndolas até acionar **Ajustar à tela** de novo.
+
+## Verificação da escala e do catálogo do editor
+
+- ESLint, TypeScript e build de produção passaram. O pacote distribuído continua sem os mocks. Passaram 49 testes Vitest e 27 cenários Playwright. O cenário de reconexão dos mocks excedeu o tempo na primeira rodada e passou isoladamente e na repetição da suíte completa.
+- A revisão no Edge em 1.440 × 900 e 390 × 844 conferiu a escala constante ao adicionar gôndolas, a rolagem dentro da vista frontal e a busca em uma linha. Após excluir uma gôndola central, as vizinhas ficaram lado a lado. O produto da gôndola deslocada conservou a prateleira e a posição ao salvar.
+- A revisão de imagens confirmou o vínculo pelo SKU, a foto no catálogo e na prateleira, e a inclusão nas novas exportações em PDF.
+
+## Verificação da lista de montagem no PDF
+
+- ESLint, TypeScript e build passaram. Passaram 48 testes Vitest e 26 cenários Playwright no Edge.
+- A lista foi conferida em um PDF de quatro páginas renderizado com Poppler. As páginas de continuação mostram novamente a gôndola, a prateleira e as colunas. Os nomes longos quebram em linhas, e a coluna de SKU mantém os zeros à esquerda.
+- Os testes verificam a ordem física da estrutura, a soma de frentes por produto e prateleira e a presença de todos os itens quando a lista ocupa várias páginas. No Edge, o PDF foi baixado com as fotos e a lista de montagem no mesmo arquivo.
+
+## Verificação da exportação em PDF
+
+- ESLint, TypeScript e build de produção passaram. O módulo de PDF é carregado sob demanda. A inspeção dos 64 arquivos JavaScript confirmou a exclusão dos mocks.
+- Passaram 46 testes Vitest e 26 cenários Playwright no Edge. Os novos casos verificam o download em tela cheia em 390 × 844, a incorporação da foto nas duas frentes e a exportação de cinco gôndolas em três páginas A4.
+- A renderização com Poppler permitiu conferir todas as páginas dos dois arquivos, incluindo as fotos alinhadas na prateleira, o SKU completo, os cabeçalhos e a numeração. Os arquivos de teste usam dados fictícios.
+
+## Verificação das fotos de produto no planograma
+
+- ESLint, TypeScript e build de produção passaram. A inspeção dos 63 arquivos JavaScript confirmou a exclusão dos mocks.
+- Passaram 46 testes Vitest e 25 cenários Playwright no Edge. O cenário de biblioteca vincula uma foto depois que o planograma já está salvo e verifica a miniatura no catálogo, nas duas frentes da prateleira e em tela cheia em 390 × 844.
+- A leitura reutiliza os endpoints autorizados de vínculos e miniaturas. O cenário de desvinculação frontal verifica a exibição da foto lateral. A gravação do rascunho conserva o contrato de disposição.
+
+## Verificação do arraste a partir do catálogo
+
+- ESLint, TypeScript e build de produção passaram. A inspeção dos 62 arquivos JavaScript confirmou a exclusão dos mocks.
+- Passaram 46 testes Vitest e 24 cenários Playwright no Edge. O cenário de arraste adiciona produtos nas prateleiras escolhidas em modo normal e em tela cheia, rejeita uma sobreposição, desfaz e refaz a inclusão e confirma a disposição após salvar e reabrir.
+- Em 390 × 844, o cenário exercita a rolagem durante o arraste da lista até a vista frontal em tela cheia. A gravação usa `DraftWrite` no serviço simulado e as exposições passam pela validação de disposição.
+
+## Verificação da edição direta no desenho
+
+- ESLint, TypeScript e build de produção passaram. Os 62 arquivos JavaScript distribuídos foram inspecionados para verificar a exclusão dos mocks.
+- Passaram 46 testes Vitest. A cobertura inclui gravação de 41 gôndolas e 205 prateleiras com área calculada, além da edição da cópia do equipamento em rascunhos vinculados a alocações.
+- Passaram 23 cenários Playwright no Edge. O cenário em 390 × 844 verifica arraste de gôndolas e produtos em tela cheia, Ctrl+C e Ctrl+V para exposições e prateleiras, rejeição de sobreposição, movimento com Shift+seta, Delete com confirmação, desfazer e refazer e acréscimo de estrutura pelo desenho.
+- OpenAPI 0.11 documenta a área calculada e a geometria do documento. As 437 referências internas foram resolvidas. Os testes usam os mocks e dados temporários.
+
+## Verificação da gestão de planogramas e gôndolas
+
+- ESLint, TypeScript e build de produção passaram. A distribuição foi inspecionada para confirmar a exclusão do worker e dos dados fictícios.
+- Passaram 45 testes Vitest. A cobertura valida duplicação independente, escopo de loja, conflitos de revisão, permissão de exclusão e consulta à disposição aprovada após reabertura e exclusão do cadastro.
+- Passaram 23 cenários Playwright no Edge. Em 390 × 844, o editor abriu um planograma existente em tela cheia, duplicou e moveu uma gôndola com produtos, confirmou sua exclusão, desfez e refez a alteração e salvou. O cenário também duplicou e excluiu uma cópia pela lista da loja.
+- OpenAPI 0.10 documenta a duplicação, a reabertura e a exclusão, com 437 referências internas resolvidas. Os testes usam o serviço simulado e dados temporários.
+
+## Verificação do fluxo de planogramas por loja
+
+- ESLint, TypeScript e build de produção passaram. A inspeção dos 62 arquivos JavaScript distribuídos confirmou a exclusão do worker e dos dados fictícios.
+- Passaram 44 testes Vitest. Os casos novos cobrem a independência da cópia, a revisão da referência, o escopo entre lojas e a gravação da estrutura própria.
+- Passaram 22 cenários Playwright no Edge. A cobertura inclui cópia por loja, edição e reabertura, um produto recém-importado chegando ao editor e um planograma montado do zero passando pela aprovação. Em 390 × 844, o editor contém a rolagem horizontal do desenho e o fluxo de criação e aprovação permanece acessível.
+- A proposta OpenAPI 0.9 documenta as origens, categorias, referências e gravação da estrutura. Foram resolvidas as 415 referências internas do documento.
+- A verificação usou apenas dados fictícios. A persistência entre sessões e a autorização definitiva aguardam a API.
+
+## Verificação do escopo simplificado anterior
+
+- ESLint, TypeScript e build de produção passaram. A inspeção dos 60 arquivos JavaScript distribuídos confirmou a exclusão do worker e dos dados fictícios.
+- Passaram 42 testes Vitest. Os novos casos exercitam acesso por perfil e loja, envio da revisão salva, devolução com motivo, reapresentação e aprovação.
+- Passaram 21 cenários Playwright no Edge. A revisão incluiu o menu com as cinco áreas e a criação até a aprovação em tela de 390 × 844. Os cenários existentes confirmaram o acesso às rotas anteriores.
+- A proposta OpenAPI 0.8 documenta o cadastro direto e as filas de aprovação. As 398 referências internas foram resolvidas.
+
+## Verificação da Fase 3
+
+- ESLint, verificação TypeScript e build de produção passaram. O pacote distribuído conserva os serviços reais. Os mocks ficam restritos ao ambiente de desenvolvimento e testes.
+- A suíte Vitest passou com 40 testes. Os cinco novos casos verificam projetos, referências por empresa e loja, cópia da geometria, registro das dimensões dos produtos, conflitos de revisão e validações de disposição.
+- A suíte Playwright da entrega passou com 19 cenários no Edge. Após a correção da reconexão dos mocks, os três cenários de planejamento passaram no Edge. A regressão de reinício do worker confirma que um projeto da aba é preservado e pode ser usado para criar um rascunho. Os fluxos incluem verificação da largura da página em 390 × 844.
+- Os contratos e erros foram registrados em `API_ENDPOINTS.md`, `BACKEND_REQUIREMENTS.md`, `PLANOGRAM_SCHEMA.md` e `openapi.yaml`. As gravações da etapa são voláteis nos mocks.
+
+## Verificação da Fase 2
+
+- ESLint, verificação TypeScript e build de produção passaram. O build mantém os mocks fora dos arquivos distribuídos.
+- A suíte Vitest passou com 35 testes. Os quatro novos casos cobrem a geometria inicial, limites e colisões, revisões de geometria e alocação, projeção nas lojas, unicidade de posição e escopo por empresa e permissões.
+- O Playwright passou com 17 cenários no Edge. Os dois novos cenários exercitam edição e reabertura da geometria e criação, edição, inativação e reativação de alocações. As verificações móveis em 390 × 844 confirmaram que o formulário e a tabela cabem na largura da página, com rolagem contida na tabela.
+- A revisão dos contratos está em `API_ENDPOINTS.md`, `API_CONTRACTS.md`, `BACKEND_REQUIREMENTS.md` e `openapi.yaml`. As gravações da etapa foram testadas com MSW e são voláteis.
+
+## Verificação da fundação
+
+- ESLint, TypeScript e build de produção concluídos. O build gerou `index.html` e `assets/`, sem worker ou dados de demonstração empacotados. O Rollup emitiu avisos sobre comentários de anotação em dois módulos do Zod, sem interromper a compilação.
+- Vitest executou oito testes unitários, de componente e integração com MSW. Playwright executou quatro cenários no Edge, incluindo troca de empresa, cadastro, login e navegação móvel.
+- O build mediu aproximadamente 104 kB gzip para o JavaScript inicial e 127 kB gzip para o módulo carregado sob demanda do dashboard. A revisão visual usou viewports de 1440 × 950 e 390 × 844. Esses tamanhos de arquivo e viewports não são um benchmark do editor.
+- A consulta ao registro npm não retornou avisos de vulnerabilidade para a árvore de dependências de produção na data da verificação.
+
+## Próxima fatia
+
+Validar o editor com um CSV real e homologar com a API a gravação por loja, a cópia da revisão e a aprovação. [Requisitos do backend](BACKEND_REQUIREMENTS.md) e [próximos critérios de aceite](ROADMAP.md).
