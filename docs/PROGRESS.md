@@ -1,5 +1,13 @@
 # Progresso
 
+## Integração com a API Go
+
+- Na branch `integracao-backend`, o backend em `backend/` implementa os endpoints usados pelo frontend, com persistência no Postgres, sessão por cookie, permissões por empresa e os mesmos dados de demonstração dos mocks. Os módulos reproduzem os handlers MSW, inclusive códigos e mensagens de erro. Detalhes em [backend/README.md](../backend/README.md) e [backend/DECISIONS.md](../backend/DECISIONS.md).
+- Com `VITE_ENABLE_MOCKS=false` em `.env.local`, o Vite repassa `/api` para a API (`API_PROXY_TARGET`, padrão `http://127.0.0.1:8080`). Os mocks continuam o modo padrão de desenvolvimento.
+- Testes Go unitários e de integração (com `-race`) e `golangci-lint` nos builds padrão, `dev` e `integration` passaram. ESLint, TypeScript, 59 testes Vitest e build de produção passaram; os 65 arquivos JavaScript do build não contêm o worker do MSW nem a senha, os e-mails ou os IDs da demonstração.
+- Playwright: os 42 cenários passaram com os mocks. Contra a API real (`playwright.api.config.ts`), 41 passaram e 1 foi pulado: a reconexão do service worker do MSW, que não existe nesse modo.
+- Em aberto: envio de e-mail (fora de produção, os tokens de recuperação e verificação vão para o log da API), criação de publicações (as execuções vêm do seed), miniaturas de imagem, gestão de usuários e perfis editáveis (sem endpoints no contrato) e a CI, que segue com acionamento manual.
+
 ## Demonstrações públicas temporárias
 
 - `homologacao`: porta 5173, em `https://tp3h9nb1-5173.brs.devtunnels.ms/`. `main`: porta 5174, em `https://tp3h9nb1-5174.brs.devtunnels.ms/`. As duas portas estão públicas no VS Code, por autorização do usuário.

@@ -90,6 +90,9 @@ Módulos de `internal/app`:
   Registros novos aparecem no início, como nos mocks (`seq DESC`).
 - **Revisões.** Escritas concorrentes usam a revisão do registro e respondem `409` com o código
   `STALE_*` do mock.
+- **Datas.** ISO 8601 com o offset do fuso do processo (o contrato aceita offset ou `Z`).
+- **Validação.** Textos seguem o zod do frontend: `trim` do JavaScript e tamanho em code points.
+- **Cancelamento.** Requisição cancelada pelo navegador responde `499` e não conta como erro no log.
 
 ## Testes
 
