@@ -34,14 +34,14 @@ e API ficam na mesma origem e o cookie de sessão funciona sem CORS.
 
 Senha de todas: `Prateleira123!`.
 
-| E-mail                               | Situação                                                           |
-| ------------------------------------ | ------------------------------------------------------------------ |
-| `mariana@demo.prateleira.test`       | gestora na Rede Horizonte e operadora no Mercado Aurora            |
-| `lucas@demo.prateleira.test`         | operador no Mercado Aurora                                         |
-| `planogramador@demo.prateleira.test` | cria, edita e envia planogramas na Rede Horizonte                  |
-| `aprovador@demo.prateleira.test`     | decide solicitações de aprovação na Rede Horizonte                 |
-| `bloqueada@demo.prateleira.test`     | conta bloqueada (`423 ACCOUNT_LOCKED`)                             |
-| `mfa@demo.prateleira.test`           | exige MFA; o código atual sai de `make totp`                       |
+| E-mail                               | Situação                                                              |
+| ------------------------------------ | --------------------------------------------------------------------- |
+| `mariana@demo.prateleira.test`       | gestora na Rede Horizonte e operadora no Mercado Aurora               |
+| `lucas@demo.prateleira.test`         | operador no Mercado Aurora                                            |
+| `planogramador@demo.prateleira.test` | cria, edita e envia planogramas na Rede Horizonte                     |
+| `aprovador@demo.prateleira.test`     | decide solicitações de aprovação na Rede Horizonte                    |
+| `bloqueada@demo.prateleira.test`     | conta bloqueada (`423 ACCOUNT_LOCKED`)                                |
+| `mfa@demo.prateleira.test`           | exige MFA; o código atual sai de `make totp`                          |
 | `verificar@demo.prateleira.test`     | exige verificação de e-mail; o token de demonstração é `demonstracao` |
 
 Não há serviço de e-mail. Fora de produção, os tokens de recuperação de senha e de verificação de
@@ -62,18 +62,18 @@ internal/storage   arquivos em disco (imagens do catálogo)
 
 Módulos de `internal/app`:
 
-| Arquivo         | Rotas                                                                                          |
-| --------------- | ---------------------------------------------------------------------------------------------- |
+| Arquivo         | Rotas                                                                                                                                      |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | `auth.go`       | `/auth/session`, `login`, `logout`, `company`, `mfa`, `forgot-password`, `reset-password`, `verify-email`, `first-access`, `accept-invite` |
-| `workspace.go`  | `/workspace`, `/stores`, leitura de `/planograms`, `/publications`, `/notifications`            |
-| `dashboard.go`  | `/dashboard`                                                                                   |
-| `operations.go` | `/clusters`, `/products`, `/fixtures` e geometria, alocações, sortimento, execuções e indicadores da loja |
-| `catalog.go`    | `/categories`, `/images`, imagens do produto                                                   |
-| `imports.go`    | `/imports` e o processamento em segundo plano                                                  |
-| `queries.go`    | `/queries/options`, `/queries/run`                                                             |
-| `planning.go`   | `/projects`, rascunhos e documento do planograma, referências, duplicação, reabertura, exclusão |
-| `approvals.go`  | `/approvals` e envio para aprovação                                                            |
-| `seed.go`       | dados de demonstração (porta de `src/mocks/data.ts`)                                           |
+| `workspace.go`  | `/workspace`, `/stores`, leitura de `/planograms`, `/publications`, `/notifications`                                                       |
+| `dashboard.go`  | `/dashboard`                                                                                                                               |
+| `operations.go` | `/clusters`, `/products`, `/fixtures` e geometria, alocações, sortimento, execuções e indicadores da loja                                  |
+| `catalog.go`    | `/categories`, `/images`, imagens do produto                                                                                               |
+| `imports.go`    | `/imports` e o processamento em segundo plano                                                                                              |
+| `queries.go`    | `/queries/options`, `/queries/run`                                                                                                         |
+| `planning.go`   | `/projects`, rascunhos e documento do planograma, referências, duplicação, reabertura, exclusão                                            |
+| `approvals.go`  | `/approvals` e envio para aprovação                                                                                                        |
+| `seed.go`       | dados de demonstração (porta de `src/mocks/data.ts`)                                                                                       |
 
 ## Convenções da API
 
