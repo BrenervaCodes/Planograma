@@ -682,6 +682,11 @@ func (a *API) processNextImport(ctx context.Context) (bool, error) {
 // processImport é o advanceImports do mock para um job: valida de novo contra o
 // catálogo atual e grava se nada mudou desde a revisão confirmada.
 func (a *API) processImport(tx *gorm.DB, job importJobRow, now time.Time) error {
+	// As categorias ficam travadas (FOR SHARE) até o fim da gravação: uma
+	// renomeação simultânea espera, e os produtos não ficam com o nome antigo.
+	if err := tx.Exec("SELECT 1 FROM categories WHERE company_id = ? FOR SHARE", job.CompanyID).Error; err != nil {
+		return internal("travar categorias", err)
+	}
 	products, categories, err := importCatalog(tx, job.CompanyID)
 	if err != nil {
 		return err
