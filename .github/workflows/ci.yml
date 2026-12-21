@@ -161,7 +161,7 @@ jobs:
       # -p 1 serializa os pacotes: os dois binarios de teste compartilham o mesmo
       # banco, e em paralelo o TRUNCATE de um apaga os dados do outro.
       - name: make test-int
-        run: go test -race -count=1 -p 1 -tags=integration ./test/integration/... ./cmd/api/...
+        run: go test -race -count=1 -p 1 -tags=integration ./test/integration/... ./internal/app/...
 
   # ---------------------------------------------------------------------------
   # Imagem da API. Um teste em cmd/api ja garante que o Dockerfile nao usa

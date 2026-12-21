@@ -143,8 +143,8 @@ func allowsCategory(category *categoryRow, currentName string) bool {
 type productRow struct {
 	ID        string
 	CompanyID string
-	SKU       string `gorm:"column:sku"`
-	SKUKey    string `gorm:"column:sku_key"`
+	SKU       string  `gorm:"column:sku"`
+	SKUKey    string  `gorm:"column:sku_key"`
 	EAN       *string `gorm:"column:ean"`
 	Name      string
 	Category  string
