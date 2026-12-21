@@ -10,7 +10,7 @@ Abra a raiz no VS Code com `code .`. O painel **Controle do Código-Fonte** usa 
 
 O único remoto desta cópia local é `origin`, no repositório `Planograma`. A branch `homologacao` foi criada a partir da `main` atual e acompanha `origin/homologacao`. Use `git switch main` e `git switch homologacao` para alternar entre elas no terminal, ou selecione a branch pela barra de status do VS Code.
 
-O backend preservado ainda precisa ser integrado aos contratos deste frontend. A configuração de desenvolvimento usa os mocks descritos abaixo. O workflow existente continua com acionamento manual.
+O backend Go em `backend/` implementa o contrato deste frontend, com persistência no Postgres e os mesmos dados de demonstração dos mocks. Por padrão, o desenvolvimento usa os mocks descritos abaixo; para usar a API real, veja [Executar com a API](#executar-com-a-api). O workflow existente continua com acionamento manual.
 
 ## Executar
 
@@ -31,6 +31,20 @@ Abra o endereço local exibido no terminal, normalmente `http://localhost:5173`.
 | Aprovadora    | `aprovador@demo.prateleira.test`     | `Prateleira123!` |
 
 Os mocks operam em memória e reiniciam com uma nova carga da aplicação. Use `VITE_ENABLE_MOCKS=false` em desenvolvimento para apontar para uma API real. Defina `VITE_API_BASE_URL` conforme `.env.example`. O build de produção exclui o worker e os fixtures e depende da API configurada.
+
+### Executar com a API
+
+Requer Go 1.26+ e Docker. Na primeira vez:
+
+```sh
+cd backend
+make gen-secrets   # .env com segredos; ajuste DB_PORT se a 5432 estiver ocupada
+make tools         # goose e ferramentas de verificação
+make up migrate db-seed
+make run           # API em http://127.0.0.1:8080
+```
+
+Em outro terminal, na raiz, crie `.env.local` com `VITE_ENABLE_MOCKS=false` e rode `npm run dev`. O Vite repassa `/api` para a API, e o login usa as mesmas contas da tabela acima. Os dados ficam no banco: recarregar a página não apaga nada. Para recriar a demonstração, use `make -C backend db-reset`. Detalhes em [backend/README.md](backend/README.md).
 
 Na Rede Horizonte, abra **Importação de produtos → Nova importação** para carregar o catálogo. [Guia de importação](docs/IMPORT_FLOW.md).
 
@@ -74,6 +88,8 @@ npx playwright install chromium
 npm run test:e2e
 npm run build
 ```
+
+Os mesmos testes e2e rodam contra a API real com `npx playwright test -c playwright.api.config.ts`, que sobe a API em um banco próprio e recria a demonstração antes de cada teste. Os testes Go ficam em `make -C backend test test-int`.
 
 O Playwright aceita `PLAYWRIGHT_EXECUTABLE_PATH` para usar um navegador Chromium compatível já instalado. Em hospedagem, sirva `dist/` com fallback de navegação para `index.html` e preserve o encaminhamento de `/api` para o serviço acordado.
 
