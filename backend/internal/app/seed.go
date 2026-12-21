@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"gorm.io/gorm"
 
 	"planograma/backend/internal/crypto"
+	"planograma/backend/internal/storage"
 )
 
 // Dados de demonstração. Porta fiel de src/mocks/data.ts e
@@ -217,7 +219,11 @@ func (a *API) HasDemoData(ctx context.Context) (bool, error) {
 // ResetDemo apaga todos os dados (inclusive usuários e sessões) e recria a
 // demonstração. Uso: `make db-seed` com reset e POST /api/_dev/reset.
 func (a *API) ResetDemo(ctx context.Context) error {
-	return a.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	var keys []string
+	err := a.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Raw("SELECT storage_key FROM images").Scan(&keys).Error; err != nil {
+			return fmt.Errorf("listar arquivos de imagem: %w", err)
+		}
 		if err := tx.Exec(`TRUNCATE imports, notifications, executions, publications, approvals,
 			planogram_stores, planograms, projects, assortment, store_fixtures, fixtures,
 			product_image_links, products, images, categories, store_clusters, clusters, stores,
@@ -226,6 +232,19 @@ func (a *API) ResetDemo(ctx context.Context) error {
 		}
 		return a.seed(tx)
 	})
+	if err != nil {
+		return err
+	}
+	// Os arquivos só saem depois do commit: se o reset falhar, as imagens
+	// continuam válidas. Sem isto, cada teste e2e deixaria arquivos órfãos.
+	if a.files != nil {
+		for _, key := range keys {
+			if err := a.files.Delete(ctx, key); err != nil && !errors.Is(err, storage.ErrNotFound) {
+				a.log.Warn().Err(err).Str("key", key).Msg("falha ao apagar arquivo de imagem no reset")
+			}
+		}
+	}
+	return nil
 }
 
 // SeedDemo cria a demonstração em um banco vazio.
