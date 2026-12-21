@@ -1,6 +1,7 @@
 package platform_test
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -115,4 +116,23 @@ func TestWriteJSON_SerializaPayload(t *testing.T) {
 
 	assert.Equal(t, http.StatusCreated, rec.Code)
 	assert.JSONEq(t, `{"status":"ok"}`, rec.Body.String())
+}
+
+// O navegador cancela consultas ao trocar de tela. O cancelamento chega ao
+// handler como context.Canceled (envolvido pelo driver ou pelo derr) e não pode
+// virar 500 nem log de erro.
+func TestWriteError_CancelamentoDoClienteNaoE500(t *testing.T) {
+	for _, err := range []error{
+		context.Canceled,
+		fmt.Errorf("buscar lojas: %w", context.Canceled),
+		derr.Internal("listar registros", fmt.Errorf("pgx: %w", context.Canceled)),
+	} {
+		rec := httptest.NewRecorder()
+		platform.WriteError(rec, requestWithID(t, "req-c"), err)
+
+		assert.Equal(t, platform.StatusClientClosedRequest, rec.Code)
+		var body platform.ErrorBody
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+		assert.Equal(t, "CLIENT_CLOSED_REQUEST", body.Error.Code)
+	}
 }

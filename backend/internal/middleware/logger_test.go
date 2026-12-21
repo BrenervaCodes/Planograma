@@ -12,6 +12,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"planograma/backend/internal/platform"
+
 	"planograma/backend/internal/middleware"
 )
 
@@ -79,6 +81,7 @@ func TestLogger_NivelPorFaixaDeStatus(t *testing.T) {
 		{http.StatusUnauthorized, "warn"},
 		{http.StatusNotFound, "warn"},
 		{http.StatusTooManyRequests, "warn"},
+		{platform.StatusClientClosedRequest, "info"},
 		{http.StatusInternalServerError, "error"},
 		{http.StatusServiceUnavailable, "error"},
 	}

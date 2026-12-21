@@ -186,9 +186,15 @@ func opsWhereActive(q *gorm.DB, status, activeExpr string) *gorm.DB {
 
 // opsCategoryNamed busca a categoria pelo nome exato, como
 // `tenant.categories.find((item) => item.name === name)` nos mocks.
+//
+// Chamada dentro da transação da gravação, com FOR SHARE: uma renomeação ou
+// inativação simultânea espera a gravação terminar (e então atualiza o nome
+// gravado nela), ou a gravação espera a renomeação e não acha mais o nome antigo.
+// Sem a trava, o registro poderia ficar com um nome que não existe mais.
 func opsCategoryNamed(db *gorm.DB, companyID, name string) (*categoryRow, error) {
 	var rows []categoryRow
-	if err := db.Where("company_id = ? AND name = ?", companyID, name).Limit(1).Find(&rows).Error; err != nil {
+	if err := db.Clauses(clause.Locking{Strength: "SHARE"}).
+		Where("company_id = ? AND name = ?", companyID, name).Limit(1).Find(&rows).Error; err != nil {
 		return nil, internal("buscar categoria", err)
 	}
 	if len(rows) == 0 {
@@ -589,12 +595,13 @@ func (a *API) saveProduct(w http.ResponseWriter, r *http.Request, id string) err
 				return err
 			}
 			if imageID != nil {
-				var available int64
-				if err := tx.Table("images").Where("company_id = ? AND id = ? AND active", scope.CompanyID, *imageID).
-					Count(&available).Error; err != nil {
+				// FOR SHARE: a imagem não pode ser arquivada antes do vínculo gravar.
+				var available []string
+				if err := tx.Raw("SELECT id FROM images WHERE company_id = ? AND id = ? AND active FOR SHARE",
+					scope.CompanyID, *imageID).Scan(&available).Error; err != nil {
 					return internal("conferir imagem", err)
 				}
-				if available == 0 {
+				if len(available) == 0 {
 					return errInvalid("IMAGE_UNAVAILABLE", "Selecione uma imagem ativa da empresa atual.")
 				}
 			}

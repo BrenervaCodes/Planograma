@@ -1,6 +1,7 @@
 package platform
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -24,6 +25,12 @@ const (
 	CodeTooManyReqs     = "RATE_LIMITED"
 	CodePayloadTooLarge = "PAYLOAD_TOO_LARGE"
 	CodeServerError     = "INTERNAL_ERROR"
+	CodeClientClosed    = "CLIENT_CLOSED_REQUEST"
+
+	// StatusClientClosedRequest é o 499 do nginx: o cliente desistiu da
+	// requisição (o navegador cancela consultas ao trocar de tela). Ninguém lê
+	// a resposta; o status existe para o log e as métricas não contarem 500.
+	StatusClientClosedRequest = 499
 
 	// MessageInternal é a única mensagem de um 5xx: o detalhe fica no log.
 	MessageInternal = "O serviço não conseguiu concluir a solicitação. Tente novamente."
@@ -76,6 +83,16 @@ func WriteError(w http.ResponseWriter, r *http.Request, err error) {
 	ctx := r.Context()
 	requestID := RequestID(ctx)
 	log := zerolog.Ctx(ctx)
+
+	if errors.Is(err, context.Canceled) {
+		log.Debug().Err(err).Msg("requisicao cancelada pelo cliente")
+		WriteJSON(w, r, StatusClientClosedRequest, ErrorBody{Error: ErrorPayload{
+			Code:      CodeClientClosed,
+			Message:   "A requisição foi cancelada.",
+			RequestID: requestID,
+		}})
+		return
+	}
 
 	status, code, message, details := classify(err)
 
