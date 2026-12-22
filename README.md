@@ -10,11 +10,88 @@ Abra a raiz no VS Code com `code .`. O painel **Controle do Código-Fonte** usa 
 
 O único remoto desta cópia local é `origin`, no repositório `Planograma`. A branch `homologacao` foi criada a partir da `main` atual e acompanha `origin/homologacao`. Use `git switch main` e `git switch homologacao` para alternar entre elas no terminal, ou selecione a branch pela barra de status do VS Code.
 
-O backend Go em `backend/` implementa o contrato deste frontend, com persistência no Postgres e os mesmos dados de demonstração dos mocks. Por padrão, o desenvolvimento usa os mocks descritos abaixo; para usar a API real, veja [Executar com a API](#executar-com-a-api). O workflow existente continua com acionamento manual.
+O backend Go em `backend/` implementa o contrato deste frontend, com persistência no Postgres e os mesmos dados de demonstração dos mocks. Por padrão, o desenvolvimento usa os mocks descritos abaixo; para usar a API real, veja [Com a API](#com-a-api). O workflow existente continua com acionamento manual.
 
 ## Executar
 
-Requer Node.js 22.12 ou mais recente.
+A Prateleira roda de dois jeitos:
+
+- **Com a API:** frontend, API Go e Postgres rodando na sua máquina. Os dados ficam gravados no banco. É o modo da integração.
+- **Só o frontend, com mocks:** não precisa de Go nem de Docker. Os dados são simulados no navegador e voltam ao início a cada carga da página.
+
+### Pré-requisitos
+
+| Ferramenta     | Versão                                    | Usada em      |
+| -------------- | ----------------------------------------- | ------------- |
+| Git            | recente                                   | os dois modos |
+| Node.js        | 22.12 ou mais recente                     | os dois modos |
+| Go             | 1.26 ou mais recente                      | só com a API  |
+| Docker         | com Compose v2 (comando `docker compose`) | só com a API  |
+| make e openssl | os do sistema                             | só com a API  |
+
+No Windows, use o WSL 2: o `Makefile` do backend usa bash.
+
+### Com a API
+
+1. Clone o repositório e entre na branch da integração:
+
+   ```sh
+   git clone https://github.com/BrenervaCodes/Planograma.git
+   cd Planograma
+   git switch integracao-backend
+   ```
+
+2. Prepare e suba o backend. Os comandos rodam dentro de `backend/`:
+
+   ```sh
+   cd backend
+   make gen-secrets   # cria backend/.env com segredos novos
+   make tools         # instala o goose e as ferramentas de verificação; a primeira vez demora alguns minutos
+   make up            # sobe o Postgres no Docker e espera ele ficar pronto
+   make migrate       # cria as tabelas
+   make db-seed       # carrega as contas, lojas, produtos e planogramas de demonstração
+   make run           # API em http://127.0.0.1:8080; deixe este terminal aberto
+   ```
+
+   Se a porta 5432 já estiver em uso na sua máquina, troque `DB_PORT` no `backend/.env` (por exemplo, `DB_PORT=5442`) antes do `make up`.
+
+3. Em outro terminal, na raiz do repositório, prepare e suba o frontend:
+
+   ```sh
+   npm ci
+   cp .env.example .env.local
+   ```
+
+   No `.env.local`, troque `VITE_ENABLE_MOCKS=true` por `VITE_ENABLE_MOCKS=false`. Depois rode:
+
+   ```sh
+   npm run dev
+   ```
+
+4. Abra <http://localhost:5173> e entre com uma das [contas de demonstração](#contas-de-demonstração). Se o menu lateral mostrar o selo **Ambiente de demonstração**, o frontend ainda está com os mocks: confira o `.env.local`.
+
+O Vite repassa `/api` para a API, então os dois ficam na mesma origem e o cookie de sessão funciona sem configuração extra. Os dados ficam no banco: recarregar a página não apaga nada. Detalhes do backend em [backend/README.md](backend/README.md).
+
+O Swagger da API fica em <http://127.0.0.1:8080/api/_dev/docs>. No **Try it out**, faça `POST /auth/login` antes das outras chamadas e informe `X-Company-Id` (`horizonte` para a Mariana).
+
+#### No dia a dia
+
+- Rode `make run` em um terminal, dentro de `backend/`, e `npm run dev` em outro, na raiz.
+- Depois de reiniciar o computador, rode `make up` antes: o Postgres não volta sozinho.
+- Depois de um `git pull`, rode `make migrate` se vieram migrations novas e `npm ci` se o `package-lock.json` mudou.
+- `make db-reset` apaga o banco e recria a demonstração do zero.
+
+#### Problemas comuns
+
+| Sintoma                                                      | O que fazer                                                                                                                   |
+| ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| `make up` falha com `port is already allocated`              | Outro programa usa a porta do Postgres. Troque `DB_PORT` no `backend/.env`.                                                   |
+| `make run` falha com `address already in use`                | Já existe outra API na porta 8080. Pare a outra ou troque `HTTP_PORT` no `backend/.env` e `API_PROXY_TARGET` no `.env.local`. |
+| `make migrate` ou `make run` não conseguem conectar no banco | O Postgres não está rodando: `make up`.                                                                                       |
+| O login falha e o terminal do Vite mostra `http proxy error` | A API não está rodando: `make run` em `backend/`.                                                                             |
+| Os dados voltam ao início quando a página recarrega          | O frontend está com os mocks: confira `VITE_ENABLE_MOCKS=false` no `.env.local`.                                              |
+
+### Só o frontend, com mocks
 
 ```sh
 npm ci
@@ -23,30 +100,23 @@ npm run dev
 
 Abra o endereço local exibido no terminal, normalmente `http://localhost:5173`. A Rede Horizonte abre em uma sessão de demonstração em desenvolvimento. O seletor de empresa alterna para o Mercado Aurora, cujo contexto possui outro conjunto de permissões. Para começar pelo login, defina `VITE_DEMO_AUTO_START=false` em `.env.local`.
 
-| Perfil        | E-mail fictício                      | Senha fictícia   |
-| ------------- | ------------------------------------ | ---------------- |
-| Gestora       | `mariana@demo.prateleira.test`       | `Prateleira123!` |
-| Operador      | `lucas@demo.prateleira.test`         | `Prateleira123!` |
-| Planogramador | `planogramador@demo.prateleira.test` | `Prateleira123!` |
-| Aprovadora    | `aprovador@demo.prateleira.test`     | `Prateleira123!` |
-
 Os mocks operam em memória e reiniciam com uma nova carga da aplicação. Use `VITE_ENABLE_MOCKS=false` em desenvolvimento para apontar para uma API real. Defina `VITE_API_BASE_URL` conforme `.env.example`. O build de produção exclui o worker e os fixtures e depende da API configurada.
 
-### Executar com a API
+### Contas de demonstração
 
-Requer Go 1.26+ e Docker. Na primeira vez:
+A senha de todas é `Prateleira123!`. As mesmas contas valem com a API e com os mocks.
 
-```sh
-cd backend
-make gen-secrets   # .env com segredos; ajuste DB_PORT se a 5432 estiver ocupada
-make tools         # goose e ferramentas de verificação
-make up migrate db-seed
-make run           # API em http://127.0.0.1:8080
-```
+| E-mail                               | Perfil                                                                                  |
+| ------------------------------------ | --------------------------------------------------------------------------------------- |
+| `mariana@demo.prateleira.test`       | Gestora na Rede Horizonte, com todas as permissões, e operadora no Mercado Aurora       |
+| `lucas@demo.prateleira.test`         | Operador no Mercado Aurora                                                              |
+| `planogramador@demo.prateleira.test` | Planogramador na Rede Horizonte: cria, edita e envia planogramas para aprovação         |
+| `aprovador@demo.prateleira.test`     | Aprovadora na Rede Horizonte: decide as solicitações de aprovação                       |
+| `bloqueada@demo.prateleira.test`     | Conta bloqueada: o login é recusado                                                     |
+| `mfa@demo.prateleira.test`           | Pede um código MFA: `123456` com os mocks; com a API, o código atual sai de `make totp` |
+| `verificar@demo.prateleira.test`     | Pede a verificação do e-mail; o token de demonstração é `demonstracao`                  |
 
-Em outro terminal, na raiz, crie `.env.local` com `VITE_ENABLE_MOCKS=false` e rode `npm run dev`. O Vite repassa `/api` para a API, e o login usa as mesmas contas da tabela acima. Os dados ficam no banco: recarregar a página não apaga nada. Para recriar a demonstração, use `make -C backend db-reset`. Detalhes em [backend/README.md](backend/README.md).
-
-Com `make run`, o Swagger da API fica em <http://127.0.0.1:8080/api/_dev/docs>. No **Try it out**, faça `POST /auth/login` antes das outras chamadas e informe `X-Company-Id` (`horizonte` para a Mariana).
+## Roteiro pela plataforma
 
 Na Rede Horizonte, abra **Importação de produtos → Nova importação** para carregar o catálogo. [Guia de importação](docs/IMPORT_FLOW.md).
 
