@@ -29,7 +29,7 @@ A Prateleira roda de dois jeitos:
 | Docker         | com Compose v2 (comando `docker compose`) | só com a API  |
 | make e openssl | os do sistema                             | só com a API  |
 
-No Windows, use o WSL 2: o `Makefile` do backend usa bash.
+Com o nvm, rode `nvm install` na raiz do repositório na primeira vez e `nvm use` nos terminais seguintes: os dois leem o `.nvmrc`, que pede o Node 22. No Windows, use o WSL 2: o `Makefile` do backend usa bash.
 
 ### Com a API
 
