@@ -1,5 +1,12 @@
 # Decisões técnicas
 
+## Integração com a API Go
+
+- O frontend fala com a API pela mesma origem: em desenvolvimento, o Vite repassa `/api` quando os mocks estão desligados. O cookie de sessão continua `HttpOnly` e `SameSite=Strict`, sem configuração de CORS. Em hospedagem, o mesmo encaminhamento de `/api` vale para `dist/`.
+- O botão **Preencher acesso de demonstração** aparece em qualquer execução de desenvolvimento, porque as contas de demonstração existem nos mocks e no seed da API. O build de produção remove o botão e os dados de demonstração.
+- Os testes Playwright rodam nos dois modos por `e2e/support.ts`. Contra a API, cada teste recria a demonstração em um banco próprio (`POST /api/_dev/reset`, disponível só no build de desenvolvimento da API) e entra como a gestora, o que equivale à sessão automática dos mocks.
+- Os testes desligam a tela cheia nativa do navegador. O editor tem tela cheia própria e só pede a nativa quando o navegador a oferece; o Chromium headless recente a concede, e com a janela em tela cheia o Playwright não consegue redimensionar a página. O comportamento da aplicação não mudou.
+
 ## Compartilhamento temporário das duas branches
 
 - O usuário autorizou o acesso público às demonstrações de `homologacao` e `main`. Cada branch usa uma porta e uma cópia de frontend separadas, com os hostnames exatos dos túneis permitidos no Vite e escuta local em `127.0.0.1`.

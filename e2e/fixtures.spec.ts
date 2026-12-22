@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './support'
 
 test('edita a geometria, bloqueia sobreposição e reabre os módulos e prateleiras salvos', async ({
   page,

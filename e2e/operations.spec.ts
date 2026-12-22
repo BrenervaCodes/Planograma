@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './support'
 
 test('abre as abas essenciais da loja e preserva os endereços anteriores', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })

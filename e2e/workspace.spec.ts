@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './support'
 
 test('painel abre planograma, filtra período e consulta lojas', async ({ page }) => {
   await page.goto('/visao-geral')

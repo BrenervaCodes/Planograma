@@ -176,7 +176,7 @@ func TooManyRequests(d Decision) error {
 	// Sem override de Code: `too_many_requests`, o padrao do Kind, ja diz tudo.
 	return &derr.Error{
 		Kind: derr.KindTooManyRequests,
-		Msg:  "muitas tentativas; tente de novo em instantes",
+		Msg:  "Muitas tentativas. Aguarde alguns instantes e tente novamente.",
 		Details: []derr.Detail{{
 			Field: "retry_after_seconds",
 			Code:  "rate_limited",

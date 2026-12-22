@@ -178,7 +178,7 @@ func TestRateLimitMiddleware_429ComHeaders(t *testing.T) {
 	require.NoError(t, err, "Retry-After tem que ser um numero de segundos")
 	assert.Positive(t, seconds)
 
-	assert.Contains(t, blocked.Body.String(), "too_many_requests")
+	assert.Contains(t, blocked.Body.String(), "RATE_LIMITED")
 }
 
 // IPs diferentes nao compartilham orcamento no middleware.

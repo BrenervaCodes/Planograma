@@ -501,3 +501,127 @@ Uma linha por decisão, com o motivo. Só entra aqui o que o planejamento não e
   `docker build` era o único passo que nunca havia rodado em lugar nenhum. Falhou só o
   `golangci-lint-action@v6`, que não suporta golangci-lint v2 e pede `@v7`. A troca para `@v7` está
   aplicada mas **não verificada**: só se prova religando a CI.
+
+## F10 — integração com o frontend React/TypeScript
+
+O frontend em JSX, para o qual as fases F0 a F9 foram feitas, foi substituído pelo workspace
+React/TypeScript (commit `44eaeff`). O novo frontend foi escrito contra mocks MSW e um contrato
+próprio (`docs/API_ENDPOINTS.md`, `src/contracts/`), muito maior que a API anterior: várias empresas,
+34 permissões por vínculo, 77 endpoints. A F10 troca o domínio da API por esse contrato.
+
+- **O contrato do frontend vence.** Onde a API anterior e o frontend divergiam (snake_case contra
+  camelCase, lista crua contra `{ items, page, pageSize, total }`, `{ error, message }` contra
+  `{ error: { code, message } }`), a API mudou. Os mocks são a especificação executável: cada módulo
+  de `internal/app` reproduz o mock correspondente, inclusive códigos e mensagens de erro, que a
+  interface exibe.
+- **Domínio anterior removido, infraestrutura mantida.** Saíram o CRUD genérico (`Spec`,
+  `ResourceRepository`), os arquivos genéricos, os papéis globais (`admin/editor/viewer`),
+  `user_stores` e `DEV_AUTO_LOGIN`; nenhum tinha uso no frontend atual, e manter os caminhos antigos
+  ao lado dos novos (`/api/stores` com dois formatos) seria ambíguo. Ficaram config, log, Argon2id
+  com pepper, tokens opacos, limites de taxa e de corpo, CORS, headers, storage em disco e `pgtest`.
+- **Um pacote, um arquivo por módulo, handlers com SQL direto.** A camada repository/service por
+  entidade fazia sentido para o CRUD genérico; para 77 rotas com regras específicas, cada uma vira
+  uma função legível com a consulta ao lado. A tabela de rotas continua sendo dado
+  (`internal/app/router.go`), e o teste que exige permissão em toda rota mutante continua.
+- **Empresa ativa na sessão.** `sessions.active_company_id` guarda a empresa; o cabeçalho
+  `X-Company-Id` precisa ser igual a ela, como no mock. Trocar de empresa é `POST /auth/company`, que
+  só aceita empresas com vínculo.
+- **Permissões gravadas no vínculo, não derivadas do papel.** O papel só escolhe o preset na criação
+  (`RolePermissions`); o servidor confere a lista gravada. Assim o contrato pode evoluir para perfis
+  editáveis sem migração.
+- **IDs de texto.** Os registros do seed usam os IDs da demonstração (`horizonte-loja-1`), que os
+  testes e2e e as URLs do frontend usam; registros novos recebem UUID. Usuários continuam UUID.
+- **Ordem de inserção explícita (`seq`).** Os mocks inserem registros novos no início das listas; as
+  tabelas têm `seq BIGSERIAL` e as listas saem em `seq DESC`. O seed insere de trás para frente para
+  reproduzir a ordem da demonstração.
+- **Unicidade normalizada em coluna própria.** Código de loja, SKU, nome de categoria etc. são únicos
+  sem acento e sem caixa, como `normalize()` dos mocks. A forma normalizada fica em `*_key`,
+  calculada em Go, com índice único — `unaccent` não é `IMMUTABLE` e não serve em índice.
+- **Busca sem acento no banco.** `whereSearch` usa `strpos(lower(unaccent(...)))`: sem `LIKE`, não há
+  curinga para escapar.
+- **Listas em JSONB, não `TEXT[]`.** O `database/sql` não lê arrays do Postgres sem tipo especial;
+  `JSON[T]` cobre listas e documentos (geometria, `DraftDocument`, cópia enviada para aprovação) com o
+  mesmo tipo.
+- **Painel calculado sobre os dados.** O mock usa séries ilustrativas e números fixos. A API calcula
+  lojas, publicados, pendentes, conformidade (média das execuções) e a evolução a partir de
+  `executions`; as variações comparam com o período anterior e ficam `null` sem base.
+- **Desafios de autenticação de verdade.** MFA é TOTP (RFC 6238) com desafio de 10 minutos em cookie
+  `HttpOnly` e no máximo 5 tentativas; recuperação, verificação, primeiro acesso e convite usam tokens
+  de uso único com hash no banco (`auth_challenges`). Os desafios só aparecem depois da senha correta:
+  sem ela, a resposta é a mesma de qualquer credencial inválida. Não há serviço de e-mail; fora de
+  produção, o token vai para o log.
+- **Seed em Go, não SQL.** Os dados de demonstração são gerados por regra (índices, módulos de
+  geometria, GTIN com dígito verificador); portar `data.ts` para Go mantém as regras legíveis e
+  testáveis. `POST /api/_dev/reset` reaproveita o seed para os testes e2e; existe só com `-tags dev`
+  e `DEV_RESET=true`, e `make run-e2e` usa um banco próprio.
+- **`unaccent` na migration e no `db/init`.** A migration cria a extensão (o usuário do compose é
+  superusuário); o `db/init` cobre bancos criados à mão.
+- **Swagger só no build de desenvolvimento.** `GET /api/_dev/docs` serve o Swagger UI de
+  `docs/openapi.yaml` e, como o reset, só existe com `-tags dev`. O documento é lido do disco a
+  cada pedido, procurado a partir do diretório de trabalho e subindo pelas pastas acima. A página
+  fica na origem da API, então o "Try it out" usa o cookie de sessão sem CORS. O Swagger UI vem da
+  jsDelivr com versão fixa e SRI (arquivos conferidos contra o pacote npm). A página troca a CSP
+  padrão por uma que libera só esses arquivos e o script inline, pelo hash. O validador público do
+  Swagger fica desligado, porque receberia a URL do documento.
+
+### F10 — módulos
+
+Cada módulo foi escrito em paralelo, a partir do mock correspondente, e comparado com ele. Onde a
+API não reproduz o mock 1:1, o motivo está abaixo.
+
+- **Validação de texto como o zod do projeto.** O zod 4.6 do `package-lock` mede `.min()/.max()` em
+  code points, não em unidades UTF-16 (conferido no `node_modules`); é também como o Postgres conta
+  `VARCHAR(n)`. `textLength` vale para todo campo validado por zod. A exceção é o porte do motor de
+  geometria, que compara `name.trim().length` direto: lá `jsLength` conta UTF-16, como o motor.
+  `jsTrim` é o `trim` do JavaScript (inclui U+FEFF, não inclui U+0085).
+- **Medidas e preços em `NUMERIC(12,2)`.** O mock guarda o número como veio (82,555 continua
+  82,555); o banco arredonda para duas casas, e a API devolve o valor gravado. A interface já limita
+  as medidas a duas casas.
+- **Datas com offset.** As datas saem do banco no fuso do processo, em ISO 8601 com offset e
+  microssegundos (`2026-12-21T20:38:30.123456+02:00`), não em UTC com `Z` como no mock. O contrato
+  aceita os dois (`docs/API_CONTRACTS.md`). A revisão da geometria de um modelo sem geometria gravada
+  é exatamente a string do `updatedAt` do JSON, para o cliente poder devolvê-la.
+- **Cancelamento pelo cliente é 499.** O navegador cancela consultas ao trocar de tela; o
+  `context.Canceled` resultante virava 500 com log de erro. Agora é 499 (o código do nginx para
+  "cliente desistiu"), registrado em info.
+- **Travas nas gravações que dependem de outro registro.** A gravação de produto e de alocação lê a
+  categoria com `FOR SHARE`, e a de produto lê a imagem com `FOR SHARE`; o processamento da
+  importação trava as categorias da empresa. Uma renomeação ou um arquivamento simultâneo espera a
+  gravação terminar, ou a gravação espera e não acha mais o nome antigo; sem a trava, o registro
+  poderia ficar com um nome de categoria que não existe mais. Revisões otimistas são conferidas com
+  `FOR UPDATE`, e as corridas contra os índices únicos devolvem o mesmo 409 da conferência prévia.
+- **Imagens.** Arquivo em `images/<empresa>/<id>`, com tipo conferido pela extensão e pela
+  assinatura dos bytes, `sha256` e tamanho gravados; se o banco falha depois de gravar o arquivo, o
+  arquivo é apagado. O download só serve imagens da empresa ativa, com o cabeçalho
+  `Cache-Control: private, no-store`. A variante `thumbnail` serve o original, como no mock
+  (miniaturas ficam para o serviço de produção). O reset da demonstração apaga os arquivos das imagens enviadas. A migration 0008 dá
+  ordem (`seq`) aos vínculos por posição.
+- **Renomear categoria.** Mantém o ID e atualiza, na mesma transação, o nome gravado em produtos,
+  planogramas, projetos e alocações (as duas últimas com revisão + 1), como o mock.
+- **Execuções em tabela.** O mock calcula as execuções da loja a cada leitura, a partir das
+  publicações; aqui elas ficam em `executions`, geradas pelo seed com a mesma regra. Nenhum fluxo do
+  contrato atual cria publicações; quando existir, ele precisa gravar as execuções de cada loja.
+- **Importação processada em segundo plano.** O mock processa o job "ao consultar a empresa"; aqui
+  um laço (`runImportWorker`) pega a cada 200 ms os jobs vencidos, com `FOR UPDATE SKIP LOCKED`. Na
+  gravação, a validação é refeita contra o catálogo atual: se mudou (inclusive por corrida num índice
+  único), o job falha com a mensagem do mock. Uma falha inesperada na gravação leva o job a `failed`,
+  para não repetir a cada ciclo. O leitor de CSV, a sugestão de mapeamento, a validação e as
+  consultas foram comparados com o código do mock em cerca de 60 mil casos aleatórios; Windows-1252
+  segue o navegador nos 5 bytes sem caractere (devolve o controle C1 de mesmo número).
+- **Consultas.** A ordenação de texto usa `x/text/collate` (numérico, sem caixa e acentos), que
+  reproduz o `Intl.Collator` dos mocks; a diferença conhecida é a posição de frações como `½`. A
+  permissão é conferida antes da fonte: sem permissão e com fonte inválida, a resposta é 403 (o mock
+  responde 422).
+- **Rascunhos.** O `DraftDocument` fica em `planograms.document`, a cópia enviada em
+  `approvals.document` (que sobrevive à exclusão do planograma) e o resumo da última solicitação em
+  `planograms.latest_approval`. Os códigos `PL-R0001…` vêm de um contador por empresa (migration
+  0010), como `nextDraftNumber`; o código de um rascunho excluído não é reaproveitado. O nome único
+  de projeto, sem coluna normalizada, é conferido sob um advisory lock por empresa.
+- **Geometria com um porte só.** O `geometryError` de `operations_geometry.go` serve ao modelo de
+  equipamento e ao rascunho; foi comparado com o motor TypeScript em 4.002 geometrias aleatórias nos
+  dois modos, inclusive com FMA ligado (`GOAMD64=v3`). As conversões explícitas para `float64`
+  impedem o compilador de fundir multiplicação e soma e mudar o último bit.
+- **e2e contra a API.** A suíte do frontend roda inteira contra a API (`playwright.api.config.ts`).
+  O teste de reconexão do service worker do MSW é pulado nesse modo. Os testes desligam a tela cheia
+  nativa: o Chromium headless recente a concede, e com a janela em tela cheia `setViewportSize`
+  falha; o editor tem tela cheia própria para quando a nativa não está disponível.
