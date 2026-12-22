@@ -107,13 +107,12 @@ reset-password: ## Troca a senha e derruba as sessoes: make reset-password EMAIL
 test: ## Testes unitarios com detector de corrida
 	go test -race ./...
 
-test-dev: ## Testes com -tags dev, que exercitam o bypass do DEV_AUTO_LOGIN
+test-dev: ## Testes com -tags dev, que incluem as rotas de desenvolvimento (Swagger e reset)
 	go test -race -tags dev ./...
 
 test-int: ## Testes de integracao contra o Postgres real (precisa de `make up`)
-	@# Dois pacotes: test/integration tem os testes de banco, e cmd/api tem os de
-	@# HTTP — que moram lá porque a tabela de rotas mora lá, e varre-la de fora
-	@# exigiria reconstruir uma copia dela.
+	@# Dois pacotes: test/integration tem os testes das migrations, e internal/app
+	@# os da API, por HTTP, contra o Postgres.
 	@#
 	@# -count=1 desliga o cache: teste que fala com banco nao pode ser considerado
 	@# valido so porque o codigo Go nao mudou.
@@ -126,7 +125,7 @@ test-int: ## Testes de integracao contra o Postgres real (precisa de `make up`)
 lint: ## golangci-lint nos tres builds (default, -tags dev e -tags integration)
 	$(GOLANGCI_LINT) run
 	@# O codigo atras de `-tags dev` nao entra no run default: sem esta segunda
-	@# passada, devauth_on.go nunca seria lintado.
+	@# passada, dev_on.go e dev_docs.go nunca seriam lintados.
 	$(GOLANGCI_LINT) run --build-tags dev
 	@# Mesmo motivo para os testes de integracao — e a primeira passada com esta
 	@# tag ja encontrou um achado real de govet.
