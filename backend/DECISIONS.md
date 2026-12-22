@@ -556,6 +556,13 @@ próprio (`docs/API_ENDPOINTS.md`, `src/contracts/`), muito maior que a API ante
   e `DEV_RESET=true`, e `make run-e2e` usa um banco próprio.
 - **`unaccent` na migration e no `db/init`.** A migration cria a extensão (o usuário do compose é
   superusuário); o `db/init` cobre bancos criados à mão.
+- **Swagger só no build de desenvolvimento.** `GET /api/_dev/docs` serve o Swagger UI de
+  `docs/openapi.yaml` e, como o reset, só existe com `-tags dev`. O documento é lido do disco a
+  cada pedido, procurado a partir do diretório de trabalho e subindo pelas pastas acima. A página
+  fica na origem da API, então o "Try it out" usa o cookie de sessão sem CORS. O Swagger UI vem da
+  jsDelivr com versão fixa e SRI (arquivos conferidos contra o pacote npm). A página troca a CSP
+  padrão por uma que libera só esses arquivos e o script inline, pelo hash. O validador público do
+  Swagger fica desligado, porque receberia a URL do documento.
 
 ### F10 — módulos
 

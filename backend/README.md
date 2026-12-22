@@ -30,6 +30,20 @@ Depois, na raiz do repositório, crie `.env.local` com `VITE_ENABLE_MOCKS=false`
 O Vite repassa `/api` para a API (`API_PROXY_TARGET`, padrão `http://127.0.0.1:8080`), então frontend
 e API ficam na mesma origem e o cookie de sessão funciona sem CORS.
 
+### Swagger
+
+Com `make run`, o Swagger UI fica em <http://127.0.0.1:8080/api/_dev/docs> e mostra
+[`docs/openapi.yaml`](../docs/openapi.yaml), relido a cada recarga da página. Só existe no build de
+desenvolvimento (`-tags dev`). Os arquivos do Swagger UI vêm da CDN jsDelivr, com versão fixa e SRI.
+
+No **Try it out**, chame primeiro `POST /auth/login` com uma das contas abaixo. O cookie de sessão vale
+para as chamadas seguintes. As rotas de empresa pedem `X-Company-Id` igual à empresa ativa:
+`horizonte` logo depois do login da Mariana, ou a escolhida em `POST /auth/company`.
+
+O documento ainda não descreve o painel, o workspace, as notificações, as publicações, o cadastro de
+produtos, o sortimento, as execuções e os indicadores da loja, o logout e as ações de conta
+(recuperação de senha, MFA etc.). Essas rotas estão em [`docs/API_ENDPOINTS.md`](../docs/API_ENDPOINTS.md).
+
 ### Contas de demonstração
 
 Senha de todas: `Prateleira123!`.
@@ -74,6 +88,7 @@ Módulos de `internal/app`:
 | `planning.go`   | `/projects`, rascunhos e documento do planograma, referências, duplicação, reabertura, exclusão                                            |
 | `approvals.go`  | `/approvals` e envio para aprovação                                                                                                        |
 | `seed.go`       | dados de demonstração (porta de `src/mocks/data.ts`)                                                                                       |
+| `dev_*.go`      | `/_dev/docs` (Swagger UI), `/_dev/openapi.yaml` e `/_dev/reset`; só no build com `-tags dev`                                               |
 
 ## Convenções da API
 

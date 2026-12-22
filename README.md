@@ -46,6 +46,8 @@ make run           # API em http://127.0.0.1:8080
 
 Em outro terminal, na raiz, crie `.env.local` com `VITE_ENABLE_MOCKS=false` e rode `npm run dev`. O Vite repassa `/api` para a API, e o login usa as mesmas contas da tabela acima. Os dados ficam no banco: recarregar a página não apaga nada. Para recriar a demonstração, use `make -C backend db-reset`. Detalhes em [backend/README.md](backend/README.md).
 
+Com `make run`, o Swagger da API fica em <http://127.0.0.1:8080/api/_dev/docs>. No **Try it out**, faça `POST /auth/login` antes das outras chamadas e informe `X-Company-Id` (`horizonte` para a Mariana).
+
 Na Rede Horizonte, abra **Importação de produtos → Nova importação** para carregar o catálogo. [Guia de importação](docs/IMPORT_FLOW.md).
 
 Para testar a edição, abra **Planogramas**, selecione **Horizonte Paulista** e clique em **Cafés – Rascunho de demonstração**. O detalhe permite editar, duplicar ou excluir. Em **Novo planograma**, selecione **Novo modelo** para começar com uma gôndola de 1,30 m e cinco prateleiras. Na categoria **Refrigerantes**, escolha **Horizonte Vila Madalena** como loja de referência para copiar a disposição de demonstração.
