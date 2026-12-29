@@ -6,6 +6,7 @@ import type {
   ImagePosition,
   ImageUsage,
   ProductImage,
+  ProductImageUpload,
 } from '../../contracts/catalog-library'
 import type { ListFilters, Page } from '../../contracts/workspace'
 import { request } from './client'
@@ -48,6 +49,25 @@ export const libraryApi = {
     body.set('name', fields.name)
     body.set('altText', fields.altText)
     return request<CatalogImage>('/images', { scope, method: 'POST', body })
+  },
+  uploadForProduct: (
+    scope: CompanyScope,
+    file: File,
+    fields: { sku: string; position: ImagePosition; name: string },
+    signal?: AbortSignal,
+  ) => {
+    const body = new FormData()
+    body.set('file', file)
+    body.set('name', fields.name)
+    body.set('altText', '')
+    body.set('sku', fields.sku)
+    body.set('position', fields.position)
+    return request<ProductImageUpload>('/images/by-sku', {
+      scope,
+      method: 'POST',
+      body,
+      signal,
+    })
   },
   saveImage: (scope: CompanyScope, id: string, body: ImageFields) =>
     request<CatalogImage>(imagePath(id), { scope, method: 'PATCH', body }),

@@ -78,6 +78,7 @@ test('workspace móvel permite usar navegação e busca pelo teclado', async ({ 
     'Aprovações',
     'Lojas',
     'Importação de produtos',
+    'Imagens',
     'Perfis e permissões',
   ])
   await page

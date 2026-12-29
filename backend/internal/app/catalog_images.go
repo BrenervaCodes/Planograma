@@ -341,13 +341,19 @@ func (a *API) getImageContent(w http.ResponseWriter, r *http.Request) error {
 
 // imageUpload é o que interessa do formulário multipart. name e altText ficam
 // nil quando faltam ou chegam como arquivo, como form.get() devolvendo algo que
-// não é texto no mock.
+// não é texto no mock. sku e position só valem no envio com vínculo
+// (POST /images/by-sku); o envio simples os ignora, como o mock.
 type imageUpload struct {
 	fileName string
 	content  []byte
 	name     *string
 	altText  *string
+	sku      *string
+	position *string
 }
+
+// imageUploadFields são os campos lidos do multipart; os demais são descartados.
+var imageUploadFields = map[string]bool{"file": true, "name": true, "altText": true, "sku": true, "position": true}
 
 // readImageUpload lê o multipart em streaming. A ordem dos erros é a do mock:
 // sem arquivo ou com extensão não suportada (415), arquivo acima do limite
@@ -379,7 +385,7 @@ func readImageUpload(r *http.Request, limit int64) (*imageUpload, error) {
 			return nil, failure(err)
 		}
 		field := part.FormName()
-		if seen[field] || (field != "file" && field != "name" && field != "altText") {
+		if seen[field] || !imageUploadFields[field] {
 			continue // NextPart descarta o restante da parte
 		}
 		seen[field] = true
@@ -403,10 +409,15 @@ func readImageUpload(r *http.Request, limit int64) (*imageUpload, error) {
 		if err != nil {
 			return nil, failure(err)
 		}
-		if field == "name" {
+		switch field {
+		case "name":
 			upload.name = value
-		} else {
+		case "altText":
 			upload.altText = value
+		case "sku":
+			upload.sku = value
+		default:
+			upload.position = value
 		}
 	}
 	if !seen["file"] {
@@ -481,6 +492,118 @@ func (a *API) uploadImage(w http.ResponseWriter, r *http.Request) error {
 		return internal("registrar imagem", err)
 	}
 	return writeJSON(w, r, http.StatusCreated, row.catalogImage(0))
+}
+
+// ProductImageUpload é a resposta de POST /images/by-sku: a imagem criada, o
+// produto em que ela entrou, a posição e se a posição já tinha outra imagem.
+type ProductImageUpload struct {
+	Image    CatalogImage       `json:"image"`
+	Product  ProductImageTarget `json:"product"`
+	Position string             `json:"position"`
+	Replaced bool               `json:"replaced"`
+}
+
+// ProductImageTarget identifica o produto que recebeu a imagem.
+type ProductImageTarget struct {
+	ID   string `json:"id"`
+	SKU  string `json:"sku" gorm:"column:sku"`
+	Name string `json:"name"`
+}
+
+// findProductByIdentifier acha o produto pelo SKU (comparado como sku_key) ou,
+// se nenhum SKU bater, pelo GTIN exato. Os dois são únicos na empresa, e o SKU
+// tem precedência, então o resultado é um só.
+func findProductByIdentifier(db *gorm.DB, companyID, identifier string) (*ProductImageTarget, error) {
+	var rows []ProductImageTarget
+	if err := db.Raw("SELECT id, sku, name FROM products WHERE company_id = ? AND sku_key = ?",
+		companyID, normalize(identifier)).Scan(&rows).Error; err != nil {
+		return nil, internal("buscar produto pelo SKU", err)
+	}
+	if len(rows) == 0 {
+		if err := db.Raw("SELECT id, sku, name FROM products WHERE company_id = ? AND ean = ?",
+			companyID, identifier).Scan(&rows).Error; err != nil {
+			return nil, internal("buscar produto pelo GTIN", err)
+		}
+	}
+	if len(rows) == 0 {
+		return nil, errNotFound("PRODUCT_NOT_FOUND", "Nenhum produto com o SKU ou GTIN "+identifier+" na empresa.")
+	}
+	return &rows[0], nil
+}
+
+// uploadProductImage envia a imagem e a vincula ao produto cujo SKU (ou GTIN) é
+// o campo sku, na posição do campo position (padrão: frontal). É o envio em lote
+// da biblioteca, em que o nome de cada arquivo é o SKU. Sem produto, nada é
+// gravado; com produto, imagem e vínculo entram na mesma transação, e uma
+// imagem que já ocupava a posição é substituída (continua na biblioteca).
+func (a *API) uploadProductImage(w http.ResponseWriter, r *http.Request) error {
+	ctx := r.Context()
+	scope := scopeFrom(ctx)
+	upload, err := readImageUpload(r, a.imageFileLimit())
+	if err != nil {
+		return err
+	}
+	name, altText, ok := upload.fields()
+	if !ok {
+		return errInvalid("INVALID_IMAGE_FIELDS", "Revise o nome e o texto alternativo da imagem.")
+	}
+	identifier, position := "", "front"
+	if upload.sku != nil {
+		identifier = jsTrim(*upload.sku)
+	}
+	if upload.position != nil {
+		position = *upload.position
+	}
+	if identifier == "" || textLength(identifier) > 40 || !contains(imagePositions, position) {
+		return errInvalid("INVALID_IMAGE_LINK", "Informe o SKU do produto e uma posição válida.")
+	}
+	mimeType := detectImageType(upload.content)
+	if mimeType == "" || mimeType != imageTypeFromName(upload.fileName) {
+		return Fail(http.StatusUnsupportedMediaType, "INVALID_IMAGE_CONTENT",
+			"O conteúdo da imagem não corresponde ao formato declarado no arquivo.")
+	}
+	target, err := findProductByIdentifier(a.db.WithContext(ctx), scope.CompanyID, identifier)
+	if err != nil {
+		return err
+	}
+
+	now := a.now().UTC().Truncate(time.Microsecond)
+	sum := sha256.Sum256(upload.content)
+	row := catalogImageRow{
+		ID: newID(), CompanyID: scope.CompanyID, Name: name, AltText: altText, Active: true,
+		FileName: upload.fileName, MimeType: mimeType, Size: int64(len(upload.content)),
+		Checksum: hex.EncodeToString(sum[:]), CreatedAt: now, UpdatedAt: now,
+	}
+	row.StorageKey = "images/" + scope.CompanyID + "/" + row.ID
+	if _, err := a.files.Put(ctx, row.StorageKey, bytes.NewReader(upload.content)); err != nil {
+		return internal("gravar arquivo da imagem", err)
+	}
+	replaced := false
+	err = a.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		product, err := findImageProduct(tx, scope.CompanyID, target.ID, true)
+		if err != nil {
+			return err
+		}
+		ids, err := productImageIDs(tx, product)
+		if err != nil {
+			return err
+		}
+		_, replaced = ids[position]
+		if err := tx.Create(&row).Error; err != nil {
+			return internal("registrar imagem", err)
+		}
+		return a.replaceProductImage(tx, scope.CompanyID, product.ID, position, &row.ID)
+	})
+	if err != nil {
+		if removeErr := a.files.Delete(context.WithoutCancel(ctx), row.StorageKey); removeErr != nil {
+			zerolog.Ctx(ctx).Warn().Err(removeErr).Str("storage_key", row.StorageKey).
+				Msg("arquivo de imagem sem registro não pôde ser apagado")
+		}
+		return err
+	}
+	return writeJSON(w, r, http.StatusCreated, ProductImageUpload{
+		Image: row.catalogImage(1), Product: *target, Position: position, Replaced: replaced,
+	})
 }
 
 // ---------------------------------------------------------------- vínculos com produtos

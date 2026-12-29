@@ -53,6 +53,20 @@ export function preferredProductImage(images: ProductImage[]) {
   return (images.find(({ position }) => position === 'front') ?? images[0])?.image
 }
 
+/** Resposta de POST /images/by-sku: a imagem já vinculada ao produto do SKU. */
+export interface ProductImageUpload {
+  image: CatalogImage
+  product: { id: string; sku: string; name: string }
+  position: ImagePosition
+  /** A posição já tinha outra imagem, que continua na biblioteca. */
+  replaced: boolean
+}
+
+/** No envio em lote, o nome do arquivo sem a extensão é o SKU (ou o GTIN). */
+export function skuFromFileName(fileName: string) {
+  return fileName.replace(/\.[^.]+$/, '').trim()
+}
+
 export interface ImageUsage {
   productId: string
   sku: string

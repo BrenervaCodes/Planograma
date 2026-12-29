@@ -119,6 +119,45 @@ test('envia uma imagem, vincula por SKU e gerencia posições pelo produto', asy
   await expect(placement.locator('.planogram-photo-content')).toHaveCSS('background-image', /blob:/)
 })
 
+test('envia várias imagens e vincula cada uma ao produto do SKU do nome do arquivo', async ({
+  page,
+}) => {
+  await page.goto('/planogramas')
+  await page
+    .getByRole('navigation', { name: 'Principal' })
+    .getByRole('link', { name: 'Imagens', exact: true })
+    .click()
+  await page.getByRole('link', { name: 'Enviar várias' }).click()
+  await page.getByLabel('Arquivos de imagem').setInputFiles([
+    { name: '010001.png', mimeType: 'image/png', buffer: png },
+    { name: '2000000001029.png', mimeType: 'image/png', buffer: png },
+    { name: '999999.png', mimeType: 'image/png', buffer: png },
+    { name: '010001.webp', mimeType: 'image/webp', buffer: png },
+    { name: 'leia-me.txt', mimeType: 'text/plain', buffer: Buffer.from('texto') },
+  ])
+  const results = page.getByRole('table')
+  const row = (file: string) => results.getByRole('row').filter({ hasText: file })
+  await expect(row('010001.webp')).toContainText('Outro arquivo deste envio já usa este SKU.')
+  await expect(row('leia-me.txt')).toContainText('Use um arquivo PNG, JPEG ou WebP.')
+
+  await page.getByRole('button', { name: 'Enviar 3 imagens' }).click()
+  await expect(page.getByText('5 arquivos · 2 vinculados · 3 com problema')).toBeVisible()
+  await expect(row('2000000001029.png')).toContainText('010002 – Cola original 1,5 L')
+  await expect(row('999999.png')).toContainText(
+    'Nenhum produto com o SKU ou GTIN 999999 na empresa.',
+  )
+  await expect(page.getByRole('button', { name: 'Enviar 1 imagem' })).toBeEnabled()
+
+  await row('010001.png').getByRole('link', { name: '010001 – Cola original 350 ml' }).click()
+  await expect(
+    page
+      .getByRole('region', { name: 'Imagens do produto' })
+      .locator('article')
+      .filter({ has: page.getByRole('heading', { name: 'Frontal' }) })
+      .getByText('010001', { exact: true }),
+  ).toBeVisible()
+})
+
 test('exibe e exporta a foto do produto nas frentes de um planograma salvo', async ({
   page,
 }, testInfo) => {

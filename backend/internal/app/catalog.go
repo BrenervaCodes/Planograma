@@ -23,12 +23,18 @@ func (a *API) catalogRoutes() []Route {
 	// o nome e o texto alternativo. O limite da rota fica um pouco acima do limite
 	// do arquivo, que o handler confere à parte.
 	upload.MaxBody = a.imageFileLimit() + imageUploadOverhead
+	// Envio em lote: a imagem já entra vinculada ao produto do SKU, então exige
+	// também as permissões do vínculo (PATCH /products/{id}/images/{position}).
+	uploadForProduct := post("/images/by-sku",
+		perms(PermImageView, PermImageManage, PermProductView, PermProductEdit), a.uploadProductImage)
+	uploadForProduct.MaxBody = upload.MaxBody
 	return []Route{
 		get("/categories", perms(PermCategoryView), a.listCategories),
 		get("/categories/{id}", perms(PermCategoryView), a.getCategory),
 		post("/categories", perms(PermCategoryView, PermCategoryManage), a.createCategory),
 		patch("/categories/{id}", perms(PermCategoryView, PermCategoryManage), a.updateCategory),
 		get("/images", perms(PermImageView), a.listImages),
+		uploadForProduct,
 		upload,
 		get("/images/{id}", perms(PermImageView), a.getImage),
 		patch("/images/{id}", perms(PermImageView, PermImageManage), a.updateImage),

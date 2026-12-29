@@ -136,6 +136,88 @@ export function catalogLibraryHandlers(company: ResolveCompany) {
     return HttpResponse.json(catalogImage(tenant, record), { status: 201 })
   }
 
+  // Envio em lote (POST /images/by-sku): a imagem entra já vinculada ao produto
+  // cujo SKU, ou na falta dele o GTIN, é o campo sku. Mesma ordem de conferência
+  // da API; sem produto, nada é gravado.
+  async function uploadForProduct(request: Request) {
+    const tenant = company(request, ['IMAGE_VIEW', 'IMAGE_MANAGE', 'PRODUCT_VIEW', 'PRODUCT_EDIT'])
+    if (tenant instanceof Response) return tenant
+    const form = await request.formData().catch(() => null)
+    const file = form?.get('file')
+    if (!file || typeof file === 'string' || !imageTypeFromName(file.name)) {
+      return error(415, 'UNSUPPORTED_IMAGE', 'Selecione um arquivo PNG, JPEG ou WebP.')
+    }
+    if (file.size > imageFileLimit)
+      return error(413, 'IMAGE_TOO_LARGE', 'O arquivo de imagem deve ter até 5 MB.')
+    const metadata = uploadFields.safeParse({
+      name: form?.get('name'),
+      altText: form?.get('altText'),
+    })
+    if (!metadata.success)
+      return error(422, 'INVALID_IMAGE_FIELDS', 'Revise o nome e o texto alternativo da imagem.')
+    const sku = form?.get('sku')
+    const identifier = typeof sku === 'string' ? sku.trim() : ''
+    const position = positionSchema.safeParse(form?.get('position') ?? 'front')
+    if (!identifier || [...identifier].length > 40 || !position.success)
+      return error(422, 'INVALID_IMAGE_LINK', 'Informe o SKU do produto e uma posição válida.')
+    const content = await file.arrayBuffer()
+    const mimeType = detectImageType(content)
+    if (!mimeType || mimeType !== imageTypeFromName(file.name)) {
+      return error(
+        415,
+        'INVALID_IMAGE_CONTENT',
+        'O conteúdo da imagem não corresponde ao formato declarado no arquivo.',
+      )
+    }
+    const key = normalize(identifier)
+    const index = [
+      tenant.products.findIndex((item) => normalize(item.sku) === key),
+      tenant.products.findIndex((item) => item.ean === identifier),
+    ].find((found) => found !== -1)
+    const product = index === undefined ? undefined : tenant.products[index]
+    if (index === undefined || !product) {
+      return error(
+        404,
+        'PRODUCT_NOT_FOUND',
+        `Nenhum produto com o SKU ou GTIN ${identifier} na empresa.`,
+      )
+    }
+
+    const timestamp = new Date().toISOString()
+    const record: StoredImage = {
+      ...metadata.data,
+      id: crypto.randomUUID(),
+      active: true,
+      fileName: file.name,
+      mimeType,
+      content,
+      size: file.size,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    }
+    const slot = position.data
+    const replaced = Boolean(productImageIds(tenant, product)[slot])
+    tenant.images.unshift(record)
+    const updated = { ...product, updatedAt: timestamp }
+    if (slot === 'front') updated.imageId = record.id
+    else {
+      tenant.extraImageLinks = tenant.extraImageLinks.filter(
+        (link) => link.productId !== product.id || link.position !== slot,
+      )
+      tenant.extraImageLinks.push({ productId: product.id, position: slot, imageId: record.id })
+    }
+    tenant.products[index] = updated
+    return HttpResponse.json(
+      {
+        image: catalogImage(tenant, record),
+        product: { id: product.id, sku: product.sku, name: product.name },
+        position: slot,
+        replaced,
+      },
+      { status: 201 },
+    )
+  }
+
   async function linkImage(request: Request, id: string, position: string) {
     const tenant = company(request, ['PRODUCT_VIEW', 'PRODUCT_EDIT', 'IMAGE_VIEW'])
     if (tenant instanceof Response) return tenant
@@ -214,6 +296,7 @@ export function catalogLibraryHandlers(company: ResolveCompany) {
         items: result.items.map((record) => catalogImage(tenant, record)),
       })
     }),
+    http.post(route('/images/by-sku'), ({ request }) => uploadForProduct(request)),
     http.post(route('/images'), ({ request }) => uploadImage(request)),
     http.get(route('/images/:id'), ({ request, params }) => {
       const tenant = company(request, 'IMAGE_VIEW')

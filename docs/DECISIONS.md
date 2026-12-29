@@ -1,5 +1,12 @@
 # Decisões técnicas
 
+## Envio de imagens em lote
+
+- Cada arquivo vai numa requisição própria para `POST /images/by-sku`, em sequência. Assim vale o mesmo limite de 5 MB por arquivo, um arquivo com problema não derruba os outros, e a tela mostra o progresso. A regra de vínculo (SKU pelo `sku_key`, GTIN como alternativa) fica na API e no mock, não no navegador.
+- O nome do arquivo sem a extensão é o SKU. Arquivos com o mesmo SKU no mesmo envio são barrados antes de enviar, porque o segundo substituiria o primeiro.
+- Se o produto já tem imagem na posição escolhida, a nova substitui a anterior, que continua na biblioteca. É o mesmo comportamento de **Vincular a produto**.
+- Sem produto para o SKU, nada é gravado: nem o arquivo, nem o registro da imagem.
+
 ## Integração com a API Go
 
 - O frontend fala com a API pela mesma origem: em desenvolvimento, o Vite repassa `/api` quando os mocks estão desligados. O cookie de sessão continua `HttpOnly` e `SameSite=Strict`, sem configuração de CORS. Em hospedagem, o mesmo encaminhamento de `/api` vale para `dist/`.
