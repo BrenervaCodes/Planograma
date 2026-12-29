@@ -1,5 +1,11 @@
 # Progresso
 
+## Catálogo e ajustes de frentes no editor
+
+- O catálogo mantém as setas e a página atual centralizadas, sem a contagem de registros. As demais listas permanecem iguais.
+- As setas e as teclas de 1 a 9 ajustam frentes sem confirmação visual de sucesso. O editor continua avisando quando falta espaço na prateleira.
+- Passaram lint, TypeScript, build, 65 testes unitários e 3 cenários de frentes no navegador, com verificação em 1440 e 390 px.
+
 ## Demonstrações públicas temporárias
 
 - `homologacao`: porta 5173, em `https://tp3h9nb1-5173.brs.devtunnels.ms/`. `main`: porta 5174, em `https://tp3h9nb1-5174.brs.devtunnels.ms/`. As duas portas estão públicas no VS Code, por autorização do usuário.
@@ -21,7 +27,10 @@
 
 ## Escopo atual
 
-O aplicativo abre em **Planogramas** e o menu principal oferece **Planogramas, Aprovações, Lojas, Importação de produtos e Perfis e permissões**. A loja selecionada em Planogramas define onde listar e salvar. O cadastro usa nome, categoria dos produtos e uma origem.
+O produto passa a se chamar **Gondora**. Sem uma sessão, o aplicativo abre no login. Em demonstração, qualquer informação nos blocos de e-mail e senha permite entrar sem transmitir ou salvar os valores. Após a entrada, o aplicativo abre em **Planogramas** e o menu principal oferece **Planogramas, Aprovações, Lojas, Importação de produtos e Perfis e permissões**. A loja selecionada em Planogramas define onde listar e salvar. O cadastro usa nome, categoria dos produtos e uma origem.
+
+- **Acesso demonstrativo.** Login com e-mail, senha, mostrar/ocultar senha, Esqueci minha senha e Criar cadastro. O cadastro apresenta nome, empresa, e-mail, senha e confirmação de senha, com controles independentes para mostrar as senhas. Os cinco campos são obrigatórios na interface: campos vazios ou só com espaços, e-mail inválido e senhas diferentes impedem a conclusão e mostram mensagens junto aos campos. A confirmação é revalidada ao mudar a senha. Concluir o cadastro limpa o formulário e volta ao login com uma confirmação de sucesso, sem requisição ou criação de sessão, conta ou empresa. A recuperação exige e-mail preenchido e com formato válido; após validar, limpa o endereço e exibe uma confirmação de sucesso demonstrativo com foco na mensagem. Não há envio de e-mail, requisição, armazenamento do endereço ou mudança de sessão. Os valores não são enviados nem salvos. Somente clicar em Entrar no login abre a demonstração. O login livre continua nos mocks de desenvolvimento. `VITE_DEMO_AUTO_START=true` permite iniciar direto no workspace para manutenção.
+- **Redefinição demonstrativa.** A confirmação da recuperação oferece Testar redefinição. A tela também pode ser aberta diretamente e apresenta nova senha e confirmação, com visibilidade independente. Ambas são obrigatórias, recusam valores só com espaços e precisam ser exatamente iguais. Mudar a nova senha revalida a confirmação. Após validar, os campos são limpos e o usuário volta ao login com uma confirmação de sucesso demonstrativo. Nenhuma senha é alterada, enviada ou salva, e nenhuma sessão é aberta.
 
 Os atalhos **Modelos de equipamento** foram retirados de Lojas e de sua aba de equipamentos. O serviço não integra a oferta atual do SaaS. Os endereços anteriores conservam os dados e fluxos existentes.
 
@@ -70,6 +79,57 @@ O escopo ativo concentra-se na criação e na aprovação de planogramas. A capa
 ## Dependências externas
 
 A produção depende da API real, autenticação por cookies, política CSRF/CORS, autorização por recurso e revisão dos contratos. SLAs, virtualização e desempenho com milhares de elementos aguardam o catálogo e os componentes gráficos das próximas fases. O projeto reconhece a origem simulada dos indicadores e operações em desenvolvimento.
+
+## Verificação da redefinição demonstrativa de senha
+
+- ESLint, TypeScript, build de produção e formatação passaram, assim como os 65 testes Vitest e os seis cenários Playwright de entrada no Edge.
+- A nova tela exige nova senha e confirmação preenchidas, recusa valores só com espaços e compara as senhas exatamente. Os testes conferem foco no primeiro erro, correção das mensagens, controles independentes de visibilidade e revalidação ao mudar a nova senha, inclusive com espaços nas extremidades.
+- O cenário percorre recuperação, Testar redefinição e retorno ao login com sucesso. Também confere acesso direto à tela, confirmação com Enter, campos limpos no login e ao reabrir a redefinição e remoção da mensagem ao recarregar. As confirmações anteriores de cadastro e recuperação continuam passando.
+- Nenhuma requisição de alteração ocorre durante o fluxo. A sessão permanece anônima (`401`) e os armazenamentos local e de sessão continuam vazios. Senhas não são transportadas na navegação, enviadas, salvas ou alteradas; somente um sinal booleano de conclusão passa para o login e é consumido.
+- Formulário e confirmação foram conferidos em 1440, 768, 390 e 320 px. As capturas do formulário no desktop e em 320 px e da confirmação em 320 px foram revisadas, assim como a recuperação com o novo botão: mensagens legíveis, foco visível, controles contidos e navegação disponível.
+- Token, conta, política de senha e redefinição efetiva continuam dependentes do backend. Nenhuma integração ou endpoint foi acrescentado à demonstração.
+
+## Verificação da recuperação demonstrativa de senha
+
+- ESLint, TypeScript, build de produção e formatação passaram, assim como os 64 testes Vitest e os cinco cenários Playwright de entrada no Edge.
+- A recuperação recusa campo vazio, espaços e formatos de e-mail inválidos. O erro fica associado ao campo, que recebe foco; corrigir o endereço remove o erro. Cadastro e recuperação compartilham a mesma validação local de e-mail.
+- Após um endereço válido, inclusive ao confirmar com Enter, o formulário é limpo e substituído pela confirmação de sucesso demonstrativo. A mensagem recebe foco e informa explicitamente que nenhum e-mail foi enviado. Voltar ao login e reabrir a recuperação conserva o campo vazio.
+- Os testes conferem ausência de requisições de alteração durante todo o fluxo, sessão anônima (`401`) e armazenamentos local e de sessão vazios. O endereço não aparece na confirmação e não é enviado ou persistido. Nenhum endpoint, consulta de conta ou integração de e-mail foi acrescentado.
+- Erro e confirmação foram conferidos em 1440, 768, 390 e 320 px. As capturas de erro em 320 px e de sucesso no desktop e em 320 px foram revisadas: mensagens legíveis, foco visível, link de retorno disponível e largura da página contida.
+
+## Verificação da confirmação de cadastro e retorno ao login
+
+- ESLint, TypeScript e build de produção passaram, assim como os 63 testes Vitest e os quatro cenários Playwright de entrada no Edge. As validações locais dos cinco campos continuam cobertas.
+- Concluir um cadastro válido navega para `/login`, com confirmação explícita de sucesso demonstrativo e campos de entrada vazios. O e-mail recebe foco e tem a mensagem associada à descrição acessível. O sinal booleano da confirmação é consumido na navegação, sem transportar dados pessoais; a mensagem desaparece ao recarregar.
+- Os cenários de navegador conferem ausência de requisições de entrada durante todo o cadastro, inclusive ao concluir. A consulta de sessão permanece anônima (`401`) e os armazenamentos local e de sessão continuam vazios. Somente clicar em Entrar abre a sessão fictícia por uma requisição sem corpo.
+- A confirmação foi conferida nas larguras de 1440, 768, 390 e 320 px. As capturas de desktop e de 320 px foram revisadas: mensagem visível, foco claro e campos, botões e links contidos na largura da página.
+- Cadastro efetivo, criação de empresa, autenticação definitiva e envio de e-mail seguem pendentes de integração com o backend. Nenhuma dessas operações foi acrescentada ao frontend.
+
+## Verificação da validação local do cadastro
+
+- ESLint, TypeScript, build de produção e formatação passaram. Os 63 testes Vitest e os quatro cenários Playwright de entrada no Edge passaram; a suíte de seis testes de autenticação foi repetida após a correção de tipagem dos seletores dos novos testes.
+- Os testes recusam os cinco campos vazios ou só com espaços, e-mail inválido e senhas diferentes, sem fazer requisição de entrada. As mensagens ficam associadas aos campos e a primeira falha recebe foco. Mudar a senha revalida a confirmação, inclusive depois de corrigir os demais erros.
+- A comparação das senhas preserva os caracteres digitados, incluindo espaços nas extremidades. Os testes conferem correção das mensagens, controles independentes de visibilidade e entrada após informar valores válidos, sem acrescentar exigência de tamanho de senha.
+- Nessa entrega, o cenário de navegador conferia a ausência de requisições enquanto havia erros e a abertura da sessão demonstrativa sem corpo após corrigir o cadastro. A entrega seguinte passou a confirmar o cadastro no login, deixando a abertura de sessão apenas para o botão Entrar. Os armazenamentos local e de sessão continuam vazios e não foi acrescentado endpoint de cadastro, criação de empresa ou integração de e-mail.
+- A largura da página com os cinco erros foi conferida em 1440, 390 e 320 px. As capturas de desktop e de 320 px foram revisadas: mensagens legíveis, foco visível, campos e botões contidos na página e rolagem vertical para o formulário completo. O cenário anterior conserva as verificações do formulário preenchido em 768 px.
+- As validações são apenas de UX. O login demonstrativo segue livre; autenticação e cadastro definitivos continuam dependentes do backend.
+
+## Verificação dos cinco campos do cadastro demonstrativo
+
+- ESLint, TypeScript e build de produção passaram, assim como os 61 testes Vitest e os três cenários Playwright de entrada no Edge. A suíte de autenticação foi repetida após o ajuste dos rótulos acessíveis das senhas.
+- O cenário existente preenche nome, empresa, e-mail, senha e confirmação de senha com informações demonstrativas. Mostra e oculta a confirmação sem alterar a visibilidade da senha e entra no workspace fictício existente.
+- O cadastro mantém somente a requisição de sessão demonstrativa, sem corpo. Os cinco valores ficam fora da requisição e dos armazenamentos local e de sessão. Nenhuma conta ou empresa é criada e não foi acrescentada integração com o backend.
+- A largura da página foi conferida em 1440, 768, 390 e 320 px. As capturas de desktop e de 320 px foram revisadas: campos, foco, botões e links ficam contidos na página, com rolagem vertical para acessar o formulário completo em telas menores.
+- Na entrega inicial dos cinco campos, eles eram livres e sem obrigatoriedade. A validação local foi acrescentada na entrega seguinte. Cadastro e validações definitivas permanecem pendentes de integração com o backend. O contrato de autenticação e a sessão fictícia permanecem os mesmos.
+
+## Verificação da identidade Gondora e do login
+
+- ESLint, TypeScript, build de produção, 61 testes Vitest e 45 cenários Playwright no Edge passaram. Os 65 arquivos JavaScript distribuídos foram conferidos sem worker, fixtures ou endpoint de entrada demonstrativa.
+- Os três cenários de entrada conferem texto livre sem formato de e-mail, senha curta, campos vazios, mostrar/ocultar senha, retorno ao endereço solicitado, saída e recarga. A requisição de entrada não tem corpo e os armazenamentos local e de sessão continuam vazios.
+- Cadastro abre a demonstração sem criar uma conta. Recuperação exibe que nenhum e-mail foi enviado, sem fazer uma requisição de envio. Os testes unitários também conferem a recusa de falhas no serviço simulado e preservam a validação do contrato de autenticação real.
+- As capturas do login em 1440 × 900, 768 × 844, 390 × 844 e 320 × 844 e do cadastro em 320 × 844 foram revisadas. A versão móvel mantém os campos, os links e o botão de entrada contidos na largura da página.
+- A regressão operacional mantém os fluxos de planogramação, aprovação, catálogo e lojas. A sessão inicial automática é explícita apenas no projeto de testes `workspace`; o projeto `entrada` valida o início pelo login.
+- O lint passa a ignorar caches e arquivos temporários já excluídos pelo Git (`.vite/`, `coverage/` e `tmp/`), preservando a verificação dos fontes e das configurações. Cadastro definitivo, envio de e-mail e persistência de acesso continuam dependentes do backend.
 
 ## Verificação das frentes com as setas
 

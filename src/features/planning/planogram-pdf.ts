@@ -1,5 +1,6 @@
 import { PDFDocument, PageSizes, StandardFonts, rgb } from 'pdf-lib'
 import type { PDFFont, PDFImage, PDFPage } from 'pdf-lib'
+import { productName } from '../../app/config/brand'
 import { preferredProductImage } from '../../contracts/catalog-library'
 import type { FixtureModule } from '../../contracts/fixture-geometry'
 import type { DraftGeometry, Placement } from '../../contracts/planning'
@@ -404,7 +405,7 @@ export async function createPlanogramPdf(
   signal.throwIfAborted()
   pdf.setTitle(input.name)
   pdf.setSubject(`${input.code} - ${input.store}`)
-  pdf.setCreator('Prateleira')
+  pdf.setCreator(productName)
   pdf.setLanguage('pt-BR')
 
   let displayed = 0

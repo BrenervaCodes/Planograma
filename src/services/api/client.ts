@@ -81,7 +81,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
           'DEMO_API_UNAVAILABLE',
           reconnected && method !== 'GET'
             ? 'A demonstração foi reconectada. Tente a operação novamente.'
-            : 'A demonstração perdeu a conexão nesta aba. Abra o Prateleira em uma nova aba e tente novamente.',
+            : 'A demonstração perdeu a conexão nesta aba. Abra a Gondora em uma nova aba e tente novamente.',
         )
       }
     }

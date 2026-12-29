@@ -133,7 +133,7 @@ export function EditorCatalog({
             })}
           </ul>
           {query.data.total > query.data.pageSize && (
-            <Pagination result={query.data} change={controls.setPage} />
+            <Pagination result={query.data} change={controls.setPage} showRange={false} />
           )}
         </>
       )}

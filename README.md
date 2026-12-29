@@ -1,4 +1,4 @@
-# Prateleira
+# Gondora
 
 Frontend para criar e aprovar planogramas de varejo. O menu reúne Planogramas, Aprovações, Lojas, Importação de produtos e Perfis e permissões. O editor permite montar uma estrutura própria ou copiar um planograma de outra loja. [Escopo atual](docs/ROADMAP.md).
 
@@ -21,14 +21,13 @@ npm ci
 npm run dev
 ```
 
-Abra o endereço local exibido no terminal, normalmente `http://localhost:5173`. A Rede Horizonte abre em uma sessão de demonstração em desenvolvimento. O seletor de empresa alterna para o Mercado Aurora, cujo contexto possui outro conjunto de permissões. Para começar pelo login, defina `VITE_DEMO_AUTO_START=false` em `.env.local`.
+Abra o endereço local exibido no terminal, normalmente `http://localhost:5173`. A Gondora começa pela tela de login. Em desenvolvimento com mocks, qualquer informação nos blocos de e-mail e senha permite entrar, inclusive campos vazios. Os valores não são enviados nem salvos; o acesso cria uma sessão fictícia de gestora na Rede Horizonte. O seletor de empresa alterna para o Mercado Aurora, cujo contexto possui outro conjunto de permissões.
 
-| Perfil        | E-mail fictício                      | Senha fictícia   |
-| ------------- | ------------------------------------ | ---------------- |
-| Gestora       | `mariana@demo.prateleira.test`       | `Prateleira123!` |
-| Operador      | `lucas@demo.prateleira.test`         | `Prateleira123!` |
-| Planogramador | `planogramador@demo.prateleira.test` | `Prateleira123!` |
-| Aprovadora    | `aprovador@demo.prateleira.test`     | `Prateleira123!` |
+**Criar cadastro** apresenta nome, empresa, e-mail, senha e confirmação de senha. Todos são obrigatórios: a interface recusa campos vazios ou só com espaços, confere o formato do e-mail e exige senhas iguais. Após validar, o cadastro volta ao login com uma confirmação de sucesso e os campos de entrada limpos. Essa etapa é local: os valores não são enviados nem salvos, e nenhuma conta, empresa ou sessão é criada. Clique em **Entrar** no login para abrir a demonstração.
+
+**Esqueci minha senha** exige um e-mail preenchido e com formato válido. Após validar, limpa o endereço e mostra uma confirmação de sucesso demonstrativo, informando que nenhum e-mail foi enviado. Não há requisição, armazenamento do endereço ou criação de sessão. A confirmação oferece **Testar redefinição** e **Voltar ao login**.
+
+**Testar redefinição** abre `/autenticacao/redefinir-senha` com nova senha e confirmação, ambas obrigatórias e com controles independentes de visibilidade. A interface recusa valores vazios ou só com espaços e exige senhas exatamente iguais. Após validar, limpa os campos e volta ao login com uma confirmação de sucesso demonstrativo. Nenhuma senha é alterada, enviada ou salva, e nenhuma sessão é aberta. Para iniciar diretamente no workspace durante a manutenção, use `VITE_DEMO_AUTO_START=true`. O padrão é começar pelo login.
 
 Os mocks operam em memória e reiniciam com uma nova carga da aplicação. Use `VITE_ENABLE_MOCKS=false` em desenvolvimento para apontar para uma API real. Defina `VITE_API_BASE_URL` conforme `.env.example`. O build de produção exclui o worker e os fixtures e depende da API configurada.
 
@@ -60,7 +59,7 @@ Use **Ctrl+X** para preparar o recorte dos produtos selecionados, marcados com c
 
 Para mostrar fotos, envie um PNG, JPEG ou WebP em **Biblioteca de imagens → Enviar imagem**. Na imagem enviada, escolha **Vincular a produto**, busque o SKU ou GTIN e confirme a posição **Frontal**. O vínculo aparece no catálogo, na prateleira e nas novas exportações em PDF. Os produtos importados por CSV recebem as fotos pelo mesmo vínculo.
 
-Adicione produtos e salve. Para testar a revisão, envie para aprovação e abra **Aprovações → Pendentes**. Use **Concluídas** para consultar as decisões. As contas de planogramador e de aprovadora podem alternar login na mesma aba de demonstração.
+Adicione produtos e salve. Para testar a revisão, envie para aprovação e abra **Aprovações → Pendentes**. Use **Concluídas** para consultar as decisões. A entrada demonstrativa usa o perfil de gestora; os demais perfis seguem cobertos pelos testes dos serviços simulados.
 
 No editor, use **Exportar PDF** para baixar a vista frontal em A4 com as gôndolas, prateleiras e fotos. A lista de montagem vem após o desenho e traz o nome, o SKU e o total de frentes por gôndola e prateleira. Em layouts largos, as páginas dividem o desenho entre gôndolas. O cabeçalho identifica a loja, o planograma e a revisão. Alterações locais aparecem identificadas quando o rascunho ainda tem mudanças pendentes.
 
@@ -76,6 +75,8 @@ npm run build
 ```
 
 O Playwright aceita `PLAYWRIGHT_EXECUTABLE_PATH` para usar um navegador Chromium compatível já instalado. Em hospedagem, sirva `dist/` com fallback de navegação para `index.html` e preserve o encaminhamento de `/api` para o serviço acordado.
+
+O projeto `entrada` do Playwright confere o início pelo login na porta 4183. A regressão `workspace` usa uma sessão fictícia inicial explícita na porta 4182, para preservar os cenários operacionais existentes.
 
 - [Progresso e pendências](docs/PROGRESS.md)
 - [Arquitetura frontend](docs/FRONTEND_ARCHITECTURE.md)

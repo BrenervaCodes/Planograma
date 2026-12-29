@@ -1,6 +1,6 @@
 openapi: 3.1.0
 info:
-  title: Prateleira · Estrutura operacional, catálogo e planogramação
+  title: Gondora · Estrutura operacional, catálogo e planogramação
   version: 0.11.0-proposta
   description: Subconjunto proposto para homologação da sessão, estrutura operacional, catálogo, consultas, projetos e editor. API_ENDPOINTS.md registra a superfície completa usada pelo frontend.
 servers:

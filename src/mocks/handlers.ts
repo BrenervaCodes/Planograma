@@ -108,6 +108,11 @@ export const handlers = [
     await delay(120)
     return session ? HttpResponse.json(session) : unauthenticated()
   }),
+  http.post(route('/auth/demo-session'), async () => {
+    await delay(180)
+    session = makeSession()
+    return HttpResponse.json(session)
+  }),
   http.post(route('/auth/login'), async ({ request }) => {
     await delay(300)
     const data = z

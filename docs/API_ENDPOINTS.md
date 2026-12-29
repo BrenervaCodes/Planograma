@@ -2,6 +2,8 @@
 
 Os endpoints abaixo descrevem a superfície usada pelo frontend em desenvolvimento. A coluna de acesso representa a permissão funcional. Recursos autenticados devem passar por autorização no servidor.
 
+O botão Entrar do login demonstrativo da Gondora usa `POST /auth/demo-session`, sem corpo, somente no MSW. A resposta usa o contrato `Session` existente. Concluir o cadastro apenas valida os campos e volta ao login com uma confirmação local, sem requisição ou criação de sessão. A recuperação demonstrativa valida e-mail obrigatório e formato, limpa o endereço e confirma o sucesso localmente, sem requisição ou envio de e-mail. A redefinição demonstrativa exige nova senha e confirmação iguais, limpa os campos e volta ao login com sucesso, sem requisição ou alteração de credenciais. Os valores dos formulários não são transmitidos nem salvos. Essa rota não faz parte da API real descrita abaixo.
+
 | Método e caminho                                  | Entrada                                                                   | Resposta                     | Acesso                                                       |
 | ------------------------------------------------- | ------------------------------------------------------------------------- | ---------------------------- | ------------------------------------------------------------ |
 | `GET /auth/session`                               | cookie                                                                    | `Session`                    | sessão existente                                             |

@@ -136,6 +136,9 @@ const Account = lazy(() =>
 const Login = lazy(() =>
   import('../../features/auth/AuthPage').then((module) => ({ default: module.LoginPage })),
 )
+const Register = lazy(() =>
+  import('../../features/auth/AuthPage').then((module) => ({ default: module.RegisterPage })),
+)
 const AuthFlow = lazy(() =>
   import('../../features/auth/AuthPage').then((module) => ({ default: module.AuthFlowPage })),
 )
@@ -266,6 +269,7 @@ export function AppRouter() {
       <Routes>
         <Route element={<RootBoundary />}>
           <Route path="/login" element={<Login />} />
+          <Route path="/cadastro" element={<Register />} />
           <Route path="/autenticacao/:flow" element={<AuthFlow />} />
           <Route path="/selecionar-empresa" element={<SelectCompany />} />
           <Route path="/sessao-expirada" element={<AuthMessage kind="expired" />} />

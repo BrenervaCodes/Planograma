@@ -557,24 +557,14 @@ function DraftEditor({
     if (!canWork || !activeSelectedIds.length) return
     const next = setPlacementsFacings(placements, activeSelectedIds, facings)
     if (next === placements) return
-    if (commit(next, 'stage')) {
-      setMessage({
-        text: `${facings} ${facings === 1 ? 'frente definida' : 'frentes definidas'}${activeSelectedIds.length > 1 ? ` em ${activeSelectedIds.length} exposições` : ''}.`,
-        error: false,
-      })
-    }
+    commit(next, 'stage')
   }
 
   function adjustSelectedFacings(direction: -1 | 1) {
     if (!canWork || !activeSelectedIds.length) return
     const next = adjustPlacementsFacings(placements, activeSelectedIds, direction)
     if (next === placements) return
-    if (commit(next, 'stage')) {
-      setMessage({
-        text: `Frentes ${direction === 1 ? 'aumentadas' : 'reduzidas'}${activeSelectedIds.length > 1 ? ` em ${activeSelectedIds.length} exposições` : ''}.`,
-        error: false,
-      })
-    }
+    commit(next, 'stage')
   }
 
   function transferProduct(ids: readonly string[], destination: string, index: number) {

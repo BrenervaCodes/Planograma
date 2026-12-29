@@ -123,7 +123,7 @@ export function WorkspaceLayout() {
         id="workspace-navigation"
       >
         <div className="sidebar__brand">
-          <Link to="/" aria-label="Prateleira, início" onClick={() => setMobileOpen(false)}>
+          <Link to="/" aria-label="Gondora, início" onClick={() => setMobileOpen(false)}>
             <Brand />
           </Link>
           <IconButton

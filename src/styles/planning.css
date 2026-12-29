@@ -376,6 +376,7 @@
 }
 .planogram-catalog .pagination {
   padding: 8px 10px;
+  justify-content: center;
   flex-wrap: wrap;
 }
 .planogram-product-list {

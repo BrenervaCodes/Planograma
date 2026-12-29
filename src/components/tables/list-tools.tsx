@@ -49,18 +49,22 @@ export function ListToolbar({
 export function Pagination({
   result,
   change,
+  showRange = true,
 }: {
   result: Page<unknown>
   change: (page: number) => void
+  showRange?: boolean
 }) {
   const start = result.total ? (result.page - 1) * result.pageSize + 1 : 0
   const end = Math.min(result.total, result.page * result.pageSize)
   const pages = Math.max(1, Math.ceil(result.total / result.pageSize))
   return (
     <div className="pagination">
-      <span>
-        {start}–{end} de {result.total} registros
-      </span>
+      {showRange && (
+        <span>
+          {start}–{end} de {result.total} registros
+        </span>
+      )}
       <div>
         <Button
           aria-label="Página anterior"

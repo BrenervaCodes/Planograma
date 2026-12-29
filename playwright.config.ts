@@ -21,9 +21,22 @@ export default defineConfig({
     launchOptions: executablePath ? { executablePath } : undefined,
     trace: 'retain-on-failure',
   },
-  webServer: {
-    command: 'npm run dev -- --host 127.0.0.1 --port 4182 --strictPort',
-    url: 'http://127.0.0.1:4182',
-    reuseExistingServer: !process.env.CI,
-  },
+  projects: [
+    { name: 'workspace', testIgnore: /login\.spec\.ts/ },
+    { name: 'entrada', testMatch: /login\.spec\.ts/, use: { baseURL: 'http://127.0.0.1:4183' } },
+  ],
+  webServer: [
+    {
+      command: 'npm run dev -- --host 127.0.0.1 --port 4182 --strictPort',
+      url: 'http://127.0.0.1:4182',
+      env: { VITE_DEMO_AUTO_START: 'true' },
+      reuseExistingServer: !process.env.CI,
+    },
+    {
+      command: 'npm run dev -- --host 127.0.0.1 --port 4183 --strictPort',
+      url: 'http://127.0.0.1:4183',
+      env: { VITE_DEMO_AUTO_START: 'false' },
+      reuseExistingServer: !process.env.CI,
+    },
+  ],
 })

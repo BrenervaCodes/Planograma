@@ -10,6 +10,26 @@ Os contratos são propostas para alinhamento. Os formatos em uso ficam em `src/c
 - `401` em recurso operacional encerra a sessão visual. `403` indica acesso negado, `404` recurso indisponível, `409` conflito, `422` validação, `429` limite e `5xx` falha transitória.
 - Processamento assíncrono deve responder `202` com ID e endereço de status. O frontend só deve informar conclusão após confirmação do serviço.
 
+## Entrada demonstrativa
+
+A identidade do produto passa a ser Gondora. No desenvolvimento com mocks, somente o botão Entrar do login usa `POST /auth/demo-session`, sem corpo, e recebe o contrato existente `Session` de uma gestora fictícia. Os valores dos campos não entram na requisição nem no armazenamento do navegador. O helper fica em `src/mocks/` e é importado somente no modo de demonstração. Essa rota não integra a API de produção.
+
+O cadastro demonstrativo apresenta nome, empresa, e-mail, senha e confirmação de senha, todos obrigatórios na interface. Campos vazios ou só com espaços são recusados. O e-mail é conferido localmente, desconsiderando espaços nas extremidades, e a confirmação precisa ser exatamente igual à senha, sem modificar seus caracteres. Não há exigência adicional de tamanho ou composição de senha nesta etapa. Cada erro é descrito junto ao campo e a primeira falha recebe foco; a confirmação é revalidada quando a senha muda. As duas senhas conservam controles independentes de visibilidade.
+
+A validação é apenas de UX: não representa autenticação, verificação de e-mail ou cadastro efetivo. Concluir o cadastro limpa o formulário e navega para `/login` com uma confirmação explícita de sucesso demonstrativo. Essa etapa não faz requisição, não cria sessão, conta, empresa ou vínculo e não acrescenta os cinco campos ao contrato de autenticação. O estado de navegação carrega apenas o sinal booleano da confirmação, consumido no login; nenhum dado do formulário é transportado. A mensagem desaparece ao recarregar ou sair do login. O primeiro campo recebe foco e tem a confirmação associada à sua descrição acessível.
+
+Somente clicar em Entrar no login abre a sessão fictícia. Fora dos mocks, o cadastro informa que ainda estará disponível, sem fazer requisição. O login demonstrativo continua aceitando qualquer informação, inclusive campos vazios.
+
+A recuperação demonstrativa em `/autenticacao/esqueci-a-senha` exige e-mail preenchido e com formato válido, usando a mesma validação local do cadastro. Campos vazios ou só com espaços e formatos inválidos mostram uma mensagem associada ao campo e recebem foco. A correção do endereço revalida o erro. Após uma entrada válida, o endereço é limpo e a tela exibe uma confirmação de sucesso demonstrativo, com foco na mensagem e a informação explícita de que nenhum e-mail foi enviado. A confirmação oferece Testar redefinição e Voltar ao login.
+
+A recuperação demonstrativa não chama a API, não verifica existência de conta, não transporta nem armazena o endereço e não altera a sessão. Reabrir a tela começa com o campo vazio.
+
+A redefinição demonstrativa em `/autenticacao/redefinir-senha` pode ser aberta diretamente ou pelo link Testar redefinição da recuperação. Apresenta nova senha e confirmação, ambas obrigatórias, com controles independentes para mostrar e ocultar. Recusa valores vazios ou só com espaços e compara as senhas sem alterar seus caracteres. Mudar a nova senha revalida a confirmação. Não exige token, conta, tamanho ou composição de senha nesta demonstração.
+
+Após validar, a redefinição limpa os campos e volta a `/login`, passando apenas o sinal booleano de conclusão. O login mostra uma confirmação de sucesso demonstrativo e informa que nenhuma senha foi alterada, enviada ou salva. O sinal é consumido e a mensagem desaparece ao recarregar; e-mail e senha do login permanecem vazios. Não há chamada de API, mudança de sessão ou persistência de credenciais. A operação definitiva de redefinição e suas validações continuam a cargo do backend.
+
+Nenhum endpoint ou integração de e-mail foi acrescentado. A autenticação do serviço real continua usando `/auth/login` e cookies definidos pelo servidor quando os mocks estão desativados. O build de produção exclui o acesso livre e os fixtures. Os identificadores técnicos anteriores permanecem compatíveis com os dados existentes.
+
 ## Lojas, clusters e catálogo
 
 - O escopo do detalhe usa os `storeId` explícitos da seleção do workspace. Catálogo e cadastro de clusters são recursos da empresa, com escopo de autorização aplicado independentemente da seleção operacional de lojas.
@@ -42,6 +62,8 @@ Os contratos são propostas para alinhamento. Os formatos em uso ficam em `src/c
 As alterações de geometria e alocação enviam a revisão carregada no formulário. A API deve validar as dimensões, a posição física e o escopo da loja, e atualizar as projeções de catálogo e indicadores após a gravação. [Geometria e alocação](FIXTURE_GEOMETRY.md).
 
 ## Projetos e rascunhos
+
+O catálogo do editor usa o total para calcular as páginas, sem exibir o intervalo de registros. A remoção das mensagens de sucesso ao ajustar frentes pelo teclado é local e preserva a validação de espaço e o contrato de salvamento.
 
 - Projetos mantêm lojas explícitas e clusters de referência. A ação de incluir lojas de um cluster copia os vínculos ativos naquele momento. A alteração da composição do cluster segue seu próprio fluxo.
 - Projetos são gravados com revisão em edição. A API valida categoria, responsáveis, lojas, clusters e datas. Uma loja com planograma associado precisa permanecer vinculada. A seleção multiloja filtra as leituras, e a gravação de projeto valida todos os vínculos de gestão no escopo da empresa.
