@@ -941,40 +941,6 @@ paths:
         '413': { $ref: '#/components/responses/Error' }
         '415': { $ref: '#/components/responses/Error' }
         '422': { $ref: '#/components/responses/Error' }
-  /images/by-sku:
-    parameters:
-      - $ref: '#/components/parameters/Company'
-    post:
-      x-permissions: [IMAGE_VIEW, IMAGE_MANAGE, PRODUCT_VIEW, PRODUCT_EDIT]
-      description: >-
-        Envia a imagem e a vincula, na mesma operação, ao produto cujo SKU é o campo sku
-        (sem SKU igual, vale o GTIN). Uma imagem que já ocupava a posição é substituída e
-        continua na biblioteca. Sem produto, nada é gravado.
-      requestBody:
-        required: true
-        content:
-          multipart/form-data:
-            schema:
-              type: object
-              required: [file, name, altText, sku]
-              properties:
-                file: { type: string, format: binary, description: PNG JPEG ou WebP de até 5 MiB }
-                name: { type: string, minLength: 1, maxLength: 120 }
-                altText: { type: string, maxLength: 200 }
-                sku:
-                  { type: string, minLength: 1, maxLength: 40, description: SKU ou GTIN do produto }
-                position: { $ref: '#/components/schemas/ImagePosition' }
-      responses:
-        '201':
-          description: Imagem criada e vinculada
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/ProductImageUpload' }
-        '403': { $ref: '#/components/responses/Error' }
-        '404': { $ref: '#/components/responses/Error' }
-        '413': { $ref: '#/components/responses/Error' }
-        '415': { $ref: '#/components/responses/Error' }
-        '422': { $ref: '#/components/responses/Error' }
   /images/{id}:
     parameters:
       - $ref: '#/components/parameters/Company'
@@ -1616,20 +1582,6 @@ components:
             updatedAt: { type: string, format: date-time }
     ImagePosition:
       enum: [front, side, top, back]
-    ProductImageUpload:
-      type: object
-      required: [image, product, position, replaced]
-      properties:
-        image: { $ref: '#/components/schemas/CatalogImage' }
-        product:
-          type: object
-          required: [id, sku, name]
-          properties:
-            id: { type: string }
-            sku: { type: string }
-            name: { type: string }
-        position: { $ref: '#/components/schemas/ImagePosition' }
-        replaced: { type: boolean, description: A posição já tinha outra imagem }
     ProductImage:
       type: object
       required: [position, image]

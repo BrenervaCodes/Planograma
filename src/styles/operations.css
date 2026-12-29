@@ -569,22 +569,6 @@
 .library-form {
   max-width: 720px;
 }
-.batch-table {
-  table-layout: fixed;
-  white-space: normal;
-}
-.batch-table th:first-child {
-  width: 40%;
-}
-.batch-table td {
-  vertical-align: top;
-  overflow-wrap: anywhere;
-}
-.batch-table .table-secondary {
-  max-width: none;
-  margin-top: 4px;
-  white-space: normal;
-}
 .library-wrap {
   overflow-wrap: anywhere;
 }

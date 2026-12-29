@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { Images, Plus } from 'lucide-react'
+import { Plus } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { formatDateTime, number } from '../../app/config/locale'
 import { ListToolbar } from '../../components/tables/list-tools'
@@ -43,11 +43,6 @@ export default function ImportHistoryPage() {
           {permissions.includes('PRODUCT_VIEW') && (
             <Link className="button button--secondary" to="/produtos">
               Consultar produtos
-            </Link>
-          )}
-          {permissions.includes('IMAGE_VIEW') && (
-            <Link className="button button--secondary" to="/imagens">
-              <Images size={16} /> Imagens
             </Link>
           )}
           {canCreate && (
