@@ -77,21 +77,30 @@ jobs:
           working-directory: backend
           args: --timeout=5m
 
-      # Segunda passada do lint, cobrindo o codigo atras de `-tags dev`.
+      # Segunda e terceira passadas do lint, cobrindo o codigo atras de
+      # `-tags dev` e `-tags integration`.
       #
       # Isto **nao** compila nem testa um artefato de entrega: e analise estatica.
-      # O motivo de existir e que `devauth_on.go` — o bypass de autenticacao — nao
-      # entra no run default, e a primeira vez que foi lintado apareceu um achado
-      # real de gosec. Deixar o arquivo mais sensivel do projeto fora do lint da CI
-      # seria pior que a literalidade da regra "sem -tags dev".
-      # Ver backend/DECISIONS.md, F9.
-      - name: golangci-lint (codigo atras de build tag)
-        run: |
-          curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/master/install.sh \
-            | sh -s -- -b "$(go env GOPATH)/bin" v2.12.2
-          lint="$(go env GOPATH)/bin/golangci-lint"
-          "$lint" run --build-tags dev --timeout=5m
-          "$lint" run --build-tags integration --timeout=5m
+      # O motivo de existir e que as rotas de desenvolvimento (`dev_on.go`,
+      # `dev_docs.go`: reset do banco e Swagger) e os testes de integracao nao
+      # entram no run default. Ver backend/DECISIONS.md, F9.
+      #
+      # Usa a mesma action em vez do install.sh do golangci-lint: desde que as
+      # releases passaram a publicar o SBOM, o checksums.txt tem duas linhas com
+      # `linux-amd64.tar.gz`, o install.sh pega a do SBOM e recusa o binario.
+      - name: golangci-lint (-tags dev)
+        uses: golangci/golangci-lint-action@v7
+        with:
+          version: v2.12.2
+          working-directory: backend
+          args: --build-tags dev --timeout=5m
+
+      - name: golangci-lint (-tags integration)
+        uses: golangci/golangci-lint-action@v7
+        with:
+          version: v2.12.2
+          working-directory: backend
+          args: --build-tags integration --timeout=5m
 
       - name: govulncheck
         run: |
