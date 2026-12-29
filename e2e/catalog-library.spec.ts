@@ -21,8 +21,13 @@ async function uploadImage(page: Page, name: string, buffer = png) {
 async function linkColaFront(page: Page) {
   await page.getByRole('button', { name: 'Vincular a produto' }).click()
   const dialog = page.getByRole('dialog', { name: 'Vincular imagem a produto' })
-  await dialog.getByLabel('SKU ou GTIN').fill('010001')
+  // Pelo nome também acha: antes, só o SKU ou GTIN exato encontrava o produto.
+  await dialog.getByLabel('SKU, GTIN ou nome').fill('cola original')
   await dialog.getByRole('button', { name: 'Buscar produto' }).click()
+  await expect(dialog.getByRole('radio', { name: /Cola original 1,5 L/ })).toBeVisible()
+  await dialog.getByLabel('SKU, GTIN ou nome').fill('010001')
+  await dialog.getByRole('button', { name: 'Buscar produto' }).click()
+  await expect(dialog.getByRole('radio').first()).toHaveAccessibleName(/Cola original 350 ml/)
   await dialog.getByRole('radio', { name: /Cola original 350 ml/ }).check()
   await dialog.getByRole('button', { name: 'Vincular imagem', exact: true }).click()
   await expect(page.getByText('Imagem vinculada ao produto.')).toBeVisible()

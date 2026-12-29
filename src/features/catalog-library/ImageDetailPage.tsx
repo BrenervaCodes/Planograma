@@ -178,17 +178,33 @@ function ProductMatches({
   selected?: Product
   choose: (product: Product) => void
 }) {
+  // O SKU ou GTIN exato vem primeiro; depois, os produtos cujo SKU, GTIN ou nome
+  // contém o termo. Antes só o exato valia, e buscar pelo nome não achava nada.
   const query = useCompanyQuery(
-    ['products', 'identifier', identifier],
-    (scope, signal) => operationsApi.products(scope, { page: 1, pageSize: 10, identifier }, signal),
+    ['products', 'image-link', identifier],
+    async (scope, signal) => {
+      const [exact, related] = await Promise.all([
+        operationsApi.products(scope, { page: 1, pageSize: 10, identifier }, signal),
+        operationsApi.products(scope, { page: 1, pageSize: 10, search: identifier }, signal),
+      ])
+      const seen = new Set(exact.items.map(({ id }) => id))
+      const items = [...exact.items, ...related.items.filter(({ id }) => !seen.has(id))]
+      return { items: items.slice(0, 10), more: related.total > related.items.length }
+    },
     false,
   )
   if (query.isError) return <ErrorState error={query.error} retry={() => void query.refetch()} />
   if (!query.data) return <Busy />
-  if (!query.data.total) return <EmptyState>Nenhum produto com esse SKU ou GTIN.</EmptyState>
+  if (!query.data.items.length)
+    return <EmptyState>Nenhum produto com esse SKU, GTIN ou nome.</EmptyState>
   return (
     <fieldset className="image-product-matches">
-      <legend>Produto encontrado</legend>
+      <legend>
+        {query.data.items.length === 1 ? 'Produto encontrado' : 'Selecione o produto'}
+      </legend>
+      {query.data.more && (
+        <p className="form-hint">Mostrando os 10 primeiros. Refine a busca para ver outros.</p>
+      )}
       {query.data.items.map((product) => (
         <label key={product.id}>
           <input
@@ -305,10 +321,10 @@ function ImageLinkDialog({
         }}
       >
         <label>
-          SKU ou GTIN
+          SKU, GTIN ou nome
           <input
             className="field-input"
-            maxLength={40}
+            maxLength={120}
             value={input}
             onChange={(event) => setInput(event.target.value)}
           />
