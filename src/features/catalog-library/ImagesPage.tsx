@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ArrowLeft, LayoutGrid, List, Plus, Upload } from 'lucide-react'
+import { LayoutGrid, List, Plus } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { number } from '../../app/config/locale'
 import { ListToolbar, Pagination } from '../../components/tables/list-tools'
@@ -44,9 +44,7 @@ export default function ImagesPage() {
   const [usage, setUsage] = useState('')
   const controls = useListControls()
   const filters = { ...controls.filters, usage, pageSize: 12 }
-  const permissions = useMembership()?.permissions
-  const canManage = permissions?.includes('IMAGE_MANAGE')
-  const canSendBatch = canManage && permissions?.includes('PRODUCT_EDIT')
+  const canManage = useMembership()?.permissions.includes('IMAGE_MANAGE')
   const query = useCompanyQuery(
     ['images', filters],
     (scope, signal) => libraryApi.images(scope, filters, signal),
@@ -87,27 +85,15 @@ export default function ImagesPage() {
 
   return (
     <div className="page-container">
-      {permissions?.includes('IMPORT_VIEW') && (
-        <Link className="panel-link detail-back" to="/importacoes">
-          <ArrowLeft size={15} /> Importação de produtos
-        </Link>
-      )}
       <div className="page-heading">
         <div>
           <h1>Biblioteca de imagens</h1>
           <p>Consulte as imagens da empresa e vincule-as aos produtos do catálogo.</p>
         </div>
         {canManage && (
-          <div className="planning-actions">
-            {canSendBatch && (
-              <Link className="button button--secondary" to="/imagens/lote">
-                <Upload size={16} /> Enviar várias
-              </Link>
-            )}
-            <Link className="button button--primary" to="/imagens/nova">
-              <Plus size={16} /> Enviar imagem
-            </Link>
-          </div>
+          <Link className="button button--primary" to="/imagens/nova">
+            <Plus size={16} /> Enviar imagem
+          </Link>
         )}
       </div>
       {view === 'list' ? (

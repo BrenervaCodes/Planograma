@@ -82,7 +82,7 @@ Módulos de `internal/app`:
 | `workspace.go`  | `/workspace`, `/stores`, leitura de `/planograms`, `/publications`, `/notifications`                                                       |
 | `dashboard.go`  | `/dashboard`                                                                                                                               |
 | `operations.go` | `/clusters`, `/products`, `/fixtures` e geometria, alocações, sortimento, execuções e indicadores da loja                                  |
-| `catalog.go`    | `/categories`, `/images`, envio com vínculo pelo SKU (`/images/by-sku`), imagens do produto                                                |
+| `catalog.go`    | `/categories`, `/images`, imagens do produto                                                                                               |
 | `imports.go`    | `/imports` e o processamento em segundo plano                                                                                              |
 | `queries.go`    | `/queries/options`, `/queries/run`                                                                                                         |
 | `planning.go`   | `/projects`, rascunhos e documento do planograma, referências, duplicação, reabertura, exclusão                                            |

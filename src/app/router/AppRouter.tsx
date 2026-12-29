@@ -83,7 +83,6 @@ const NewCategory = lazy(() =>
 const Images = lazy(() => import('../../features/catalog-library/ImagesPage'))
 const ImageDetail = lazy(() => import('../../features/catalog-library/ImageDetailPage'))
 const NewImage = lazy(() => import('../../features/catalog-library/NewImagePage'))
-const BatchImages = lazy(() => import('../../features/catalog-library/BatchImagesPage'))
 const StoreDetail = lazy(() => import('../../features/stores/StoreDetailPage'))
 const CompareStores = lazy(() =>
   import('../../features/stores/StoreDetailPage').then((m) => ({ default: m.CompareStoresPage })),
@@ -352,9 +351,6 @@ export function AppRouter() {
                 <Route path="/imagens/:id" element={<ImageDetail />} />
                 <Route element={<PermissionGate permission="IMAGE_MANAGE" />}>
                   <Route path="/imagens/nova" element={<NewImage />} />
-                  <Route element={<PermissionGate permission="PRODUCT_EDIT" />}>
-                    <Route path="/imagens/lote" element={<BatchImages />} />
-                  </Route>
                 </Route>
               </Route>
               <Route element={<PermissionGate permission="IMPORT_VIEW" />}>

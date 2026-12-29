@@ -1,11 +1,9 @@
 # Progresso
 
-## Envio de imagens em lote
+## Envio de imagens em lote (removido)
 
-- A biblioteca de imagens (`/imagens`), que só se abria pelo endereço, ganhou o botão **Imagens** em **Importação de produtos**, ao lado de **Consultar produtos**, para quem tem `IMAGE_VIEW`. A biblioteca tem um link de volta para a importação.
-- A prévia da imagem não sai mais da moldura. Antes, a imagem ocupava a largura da moldura e, quando era mais alta que larga (as fotos de embalagem costumam ser), cobria o painel de produtos vinculados. O e2e de envio passou a conferir que a imagem cabe na moldura.
-- **Imagens → Enviar várias** (`/imagens/lote`) recebe vários arquivos de uma vez e vincula cada um ao produto cujo SKU é o nome do arquivo, sem a extensão; o GTIN também serve. A tela confere tipo, tamanho, nome e SKU repetido antes de enviar, envia um arquivo por vez e mostra o resultado de cada um; os que falharam podem ser enviados de novo.
-- A API ganhou `POST /images/by-sku`, que grava a imagem e o vínculo na mesma transação, com o mock equivalente. Testes: integração Go (vínculo por SKU e GTIN, substituição, nada gravado nos erros, empresa e permissões), Vitest do mock e Playwright nos dois modos, com captura em 390 px e em desktop.
+- O envio em lote pelo SKU (**Imagens → Enviar várias**, `POST /images/by-sku`) e o botão **Imagens** em **Importação de produtos** entraram nos PRs #3 e #4 e foram retirados a pedido, porque a plataforma não vai precisar deles. A biblioteca de imagens continua como antes, em `/imagens`.
+- Ficaram a correção da prévia, que não sai mais da moldura quando a imagem é mais alta que larga, e o teste e2e que confere isso.
 
 ## Integração com a API Go
 

@@ -3,7 +3,6 @@ import { setupServer } from 'msw/node'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { handlers, resetDemo } from '../mocks/handlers'
 import { authApi } from '../services/api/auth'
-import { skuFromFileName } from '../contracts/catalog-library'
 import { libraryApi } from '../services/api/catalog-library'
 import { importsApi } from '../services/api/imports'
 import { operationsApi } from '../services/api/operations'
@@ -178,55 +177,6 @@ describe('biblioteca de imagens e vínculos', () => {
     expect(
       (await libraryApi.images(scope, { ...paging, usage: 'unused' })).items.map((item) => item.id),
     ).toEqual([image.id])
-  })
-
-  it('envia pelo SKU do nome do arquivo e vincula na mesma operação, como a API', async () => {
-    const file = (name: string) => new File([png], name, { type: 'image/png' })
-    const sent = await libraryApi.uploadForProduct(scope, file('010001.png'), {
-      sku: skuFromFileName('010001.png'),
-      position: 'front',
-      name: '010001',
-    })
-    expect(sent).toMatchObject({
-      product: { id: productId, sku: '010001', name: 'Cola original 350 ml' },
-      position: 'front',
-      replaced: false,
-      image: { name: '010001', productCount: 1 },
-    })
-    expect((await libraryApi.productImages(scope, productId))[0].image.id).toBe(sent.image.id)
-
-    const again = await libraryApi.uploadForProduct(scope, file('010001.png'), {
-      sku: ' 010001 ',
-      position: 'front',
-      name: '010001',
-    })
-    expect(again.replaced).toBe(true)
-    expect((await libraryApi.image(scope, sent.image.id)).productCount).toBe(0)
-
-    const byGtin = await libraryApi.uploadForProduct(scope, file('2000000001029.png'), {
-      sku: '2000000001029',
-      position: 'side',
-      name: '2000000001029',
-    })
-    expect(byGtin.product.id).toBe('horizonte-produto-102')
-
-    const total = (await libraryApi.images(scope, paging)).total
-    await expect(
-      libraryApi.uploadForProduct(scope, file('999999.png'), {
-        sku: '999999',
-        position: 'front',
-        name: '999999',
-      }),
-    ).rejects.toMatchObject({ status: 404, code: 'PRODUCT_NOT_FOUND' })
-    await expect(
-      libraryApi.uploadForProduct(scope, file('vazio.png'), {
-        sku: '  ',
-        position: 'front',
-        name: 'vazio',
-      }),
-    ).rejects.toMatchObject({ status: 422, code: 'INVALID_IMAGE_LINK' })
-    expect((await libraryApi.images(scope, paging)).total).toBe(total)
-    expect(skuFromFileName(' 000070 .webp')).toBe('000070')
   })
 
   it('rejeita um arquivo disfarçado e protege binários e mutações por empresa e permissão', async () => {
