@@ -42,6 +42,8 @@ function validateEmail(value: string) {
   return loginSchema.shape.email.safeParse(value.trim()).success || 'Digite um e-mail válido.'
 }
 
+const previewForms =
+  mocksEnabled || (import.meta.env.DEV && import.meta.env.VITE_LOCAL_DEMO === 'true')
 type LoginFields = z.infer<typeof loginSchema>
 type AccessFields = LoginFields & {
   name?: string
@@ -114,9 +116,9 @@ export function AuthFrame({
               <Brand />
             </Link>
           </div>
-          {mocksEnabled && (
+          {previewForms && (
             <div className="auth-demo">
-              <i /> Ambiente de demonstração
+              <i /> {mocksEnabled ? 'Ambiente de demonstração' : 'Demonstração com API local'}
             </div>
           )}
           <h1>{title}</h1>
@@ -139,14 +141,14 @@ export function LoginPage() {
   const location = useLocation()
   const navigate = useNavigate()
   const [completion] = useState<AccessCompletion | undefined>(() => {
-    if (!mocksEnabled) return
+    if (!previewForms) return
     if (location.state?.passwordResetCompleted === true) return 'password-reset'
     if (location.state?.registrationCompleted === true) return 'registration'
   })
 
   useEffect(() => {
     if (
-      !mocksEnabled ||
+      !previewForms ||
       (location.state?.registrationCompleted !== true &&
         location.state?.passwordResetCompleted !== true)
     )
@@ -188,6 +190,8 @@ function AccessPage({
     handleSubmit,
     getValues,
     reset,
+    setValue,
+    clearErrors,
     setError,
     formState: { errors, isSubmitting },
   } = useForm<AccessFields>({
@@ -227,7 +231,7 @@ function AccessPage({
         onSubmit={handleSubmit(async ({ email, password }) => {
           setMessage('')
           if (registerAccount) {
-            if (import.meta.env.DEV && mocksEnabled) {
+            if (previewForms) {
               reset()
               navigate('/login', { replace: true, state: { registrationCompleted: true } })
             } else {
@@ -439,12 +443,25 @@ function AccessPage({
             </>
           )}
         </Button>
-        {mocksEnabled && (
+        {(mocksEnabled || (previewForms && registerAccount)) && (
           <p className="auth-hint">
             {registerAccount
               ? 'Cadastro demonstrativo. Os dados não serão enviados nem salvos e nenhuma conta será criada.'
               : 'Use qualquer informação para entrar. Nenhum e-mail ou senha será salvo.'}
           </p>
+        )}
+        {import.meta.env.DEV && !mocksEnabled && !registerAccount && (
+          <Button
+            type="button"
+            onClick={async () => {
+              const { demoUser, demoPassword } = await import('../../mocks/data')
+              setValue('email', demoUser.email)
+              setValue('password', demoPassword)
+              clearErrors()
+            }}
+          >
+            Preencher acesso de demonstração
+          </Button>
         )}
       </form>
       <div className="auth-signup">
@@ -528,8 +545,8 @@ export function AuthFlowPage() {
   const [params] = useSearchParams()
   const entry = flowConfig[flow as keyof typeof flowConfig]
   if (!entry) return <Navigate to="/login" replace />
-  if (mocksEnabled && flow === 'esqueci-a-senha') return <RecoveryPreview />
-  if (mocksEnabled && flow === 'redefinir-senha') return <ResetPasswordPreview />
+  if (previewForms && flow === 'esqueci-a-senha') return <RecoveryPreview />
+  if (previewForms && flow === 'redefinir-senha') return <ResetPasswordPreview />
   return <AuthFlowForm key={flow} config={entry} token={params.get('token') ?? ''} />
 }
 

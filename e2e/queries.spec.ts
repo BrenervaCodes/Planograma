@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './support'
 
 test('configura a consulta de produtos e pagina os resultados filtrados', async ({ page }) => {
   await page.goto('/consultas')

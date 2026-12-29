@@ -12,6 +12,8 @@ Os contratos são propostas para alinhamento. Os formatos em uso ficam em `src/c
 
 ## Entrada demonstrativa
 
+Na instalação Windows integrada, `npm run dev` desliga o MSW e encaminha `/api` para a API Go local. **Preencher acesso de demonstração** apenas preenche o formulário. **Entrar** usa `POST /auth/login` e o cookie de sessão do servidor. Com `VITE_LOCAL_DEMO=true` em desenvolvimento, cadastro, recuperação e redefinição continuam locais. O modo isolado `npm run dev:mock` mantém a entrada livre descrita abaixo.
+
 A identidade do produto passa a ser Gondora. No desenvolvimento com mocks, somente o botão Entrar do login usa `POST /auth/demo-session`, sem corpo, e recebe o contrato existente `Session` de uma gestora fictícia. Os valores dos campos não entram na requisição nem no armazenamento do navegador. O helper fica em `src/mocks/` e é importado somente no modo de demonstração. Essa rota não integra a API de produção.
 
 O cadastro demonstrativo apresenta nome, empresa, e-mail, senha e confirmação de senha, todos obrigatórios na interface. Campos vazios ou só com espaços são recusados. O e-mail é conferido localmente, desconsiderando espaços nas extremidades, e a confirmação precisa ser exatamente igual à senha, sem modificar seus caracteres. Não há exigência adicional de tamanho ou composição de senha nesta etapa. Cada erro é descrito junto ao campo e a primeira falha recebe foco; a confirmação é revalidada quando a senha muda. As duas senhas conservam controles independentes de visibilidade.

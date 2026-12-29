@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './support'
 
 test('usa no editor a categoria e o produto carregados pelo CSV', async ({ page }) => {
   await page.goto('/importacoes/nova')

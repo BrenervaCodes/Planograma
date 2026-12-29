@@ -1,6 +1,7 @@
 package platform_test
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -28,14 +29,14 @@ func TestWriteError_TabelaDeTraducao(t *testing.T) {
 		wantStatus int
 		wantCode   string
 	}{
-		{"validation", derr.Validation("campo invalido"), http.StatusBadRequest, "validation_error"},
-		{"unauthenticated", derr.Unauthenticated("sem sessao"), http.StatusUnauthorized, "unauthorized"},
-		{"forbidden", derr.Forbidden("sem permissao"), http.StatusForbidden, "forbidden"},
-		{"not found", derr.NotFound("loja nao encontrada"), http.StatusNotFound, "not_found"},
-		{"conflict", derr.Conflict("loja em uso"), http.StatusConflict, "conflict"},
-		{"unprocessable", derr.Unprocessable("regra violada"), http.StatusUnprocessableEntity, "unprocessable_entity"},
-		{"internal", derr.Internal("falhou", fmt.Errorf("boom")), http.StatusInternalServerError, "server_error"},
-		{"erro nao classificado", fmt.Errorf("erro cru de driver"), http.StatusInternalServerError, "server_error"},
+		{"validation", derr.Validation("campo invalido"), http.StatusBadRequest, "VALIDATION_ERROR"},
+		{"unauthenticated", derr.Unauthenticated("sem sessao"), http.StatusUnauthorized, "UNAUTHENTICATED"},
+		{"forbidden", derr.Forbidden("sem permissao"), http.StatusForbidden, "FORBIDDEN"},
+		{"not found", derr.NotFound("loja nao encontrada"), http.StatusNotFound, "NOT_FOUND"},
+		{"conflict", derr.Conflict("loja em uso"), http.StatusConflict, "CONFLICT"},
+		{"unprocessable", derr.Unprocessable("regra violada"), http.StatusUnprocessableEntity, "UNPROCESSABLE"},
+		{"internal", derr.Internal("falhou", fmt.Errorf("boom")), http.StatusInternalServerError, "INTERNAL_ERROR"},
+		{"erro nao classificado", fmt.Errorf("erro cru de driver"), http.StatusInternalServerError, "INTERNAL_ERROR"},
 	}
 
 	for _, tt := range tests {
@@ -48,9 +49,9 @@ func TestWriteError_TabelaDeTraducao(t *testing.T) {
 
 			var body platform.ErrorBody
 			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
-			assert.Equal(t, tt.wantCode, body.Error)
-			assert.Equal(t, "req-1", body.RequestID)
-			assert.NotEmpty(t, body.Message)
+			assert.Equal(t, tt.wantCode, body.Error.Code)
+			assert.Equal(t, "req-1", body.Error.RequestID)
+			assert.NotEmpty(t, body.Error.Message)
 		})
 	}
 }
@@ -95,10 +96,10 @@ func TestWriteError_DetailsVaoNaResposta(t *testing.T) {
 	var body platform.ErrorBody
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
 
-	require.Len(t, body.Details, 1)
-	assert.Equal(t, "planograms", body.Details[0].Field)
-	assert.Equal(t, "in_use", body.Details[0].Code)
-	assert.Equal(t, int64(3), body.Details[0].Count)
+	require.Len(t, body.Error.Details, 1)
+	assert.Equal(t, "planograms", body.Error.Details[0].Field)
+	assert.Equal(t, "in_use", body.Error.Details[0].Code)
+	assert.Equal(t, int64(3), body.Error.Details[0].Count)
 }
 
 func TestWriteJSON_204NaoTemCorpo(t *testing.T) {
@@ -115,4 +116,23 @@ func TestWriteJSON_SerializaPayload(t *testing.T) {
 
 	assert.Equal(t, http.StatusCreated, rec.Code)
 	assert.JSONEq(t, `{"status":"ok"}`, rec.Body.String())
+}
+
+// O navegador cancela consultas ao trocar de tela. O cancelamento chega ao
+// handler como context.Canceled (envolvido pelo driver ou pelo derr) e não pode
+// virar 500 nem log de erro.
+func TestWriteError_CancelamentoDoClienteNaoE500(t *testing.T) {
+	for _, err := range []error{
+		context.Canceled,
+		fmt.Errorf("buscar lojas: %w", context.Canceled),
+		derr.Internal("listar registros", fmt.Errorf("pgx: %w", context.Canceled)),
+	} {
+		rec := httptest.NewRecorder()
+		platform.WriteError(rec, requestWithID(t, "req-c"), err)
+
+		assert.Equal(t, platform.StatusClientClosedRequest, rec.Code)
+		var body platform.ErrorBody
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+		assert.Equal(t, "CLIENT_CLOSED_REQUEST", body.Error.Code)
+	}
 }

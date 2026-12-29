@@ -52,6 +52,9 @@ func levelFor(status int) zerolog.Level {
 	switch {
 	case status >= http.StatusInternalServerError:
 		return zerolog.ErrorLevel
+	case status == platform.StatusClientClosedRequest:
+		// O cliente desistiu (troca de tela): não é falha de ninguém.
+		return zerolog.InfoLevel
 	case status >= http.StatusBadRequest:
 		return zerolog.WarnLevel
 	default:

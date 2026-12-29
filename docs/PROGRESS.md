@@ -1,10 +1,25 @@
 # Progresso
 
+## Gondora integrada no Windows
+
+- A homologação incorpora a API da main. O comando `npm run dev` na raiz inicia o PostgreSQL portátil, a API e o Vite em `http://127.0.0.1:4192`. Requer os arquivos e as chaves locais da conta Windows. A instalação manual e o modo com mocks estão descritos no README.
+- Verificados início com banco parado, login da conta de demonstração na API, catálogo, inclusão de produto, ajuste de frentes e largura de 390 px. A carga local possui 129 produtos sem fotos.
+- Passaram lint, TypeScript, build e 65 testes unitários. Dos 48 cenários Playwright com mocks, 46 passaram na primeira execução e os dois de arraste passaram na repetição após a recarga do Vite. A verificação integrada usou o banco local sem salvar o rascunho.
+
 ## Catálogo e ajustes de frentes no editor
 
 - O catálogo mantém as setas e a página atual centralizadas, sem a contagem de registros. As demais listas permanecem iguais.
 - As setas e as teclas de 1 a 9 ajustam frentes sem confirmação visual de sucesso. O editor continua avisando quando falta espaço na prateleira.
 - Passaram lint, TypeScript, build, 65 testes unitários e 3 cenários de frentes no navegador, com verificação em 1440 e 390 px.
+
+## Integração com a API Go
+
+- Na branch `integracao-backend`, o backend em `backend/` implementa os endpoints usados pelo frontend, com persistência no Postgres, sessão por cookie, permissões por empresa e os mesmos dados de demonstração dos mocks. Os módulos reproduzem os handlers MSW, inclusive códigos e mensagens de erro. Detalhes em [backend/README.md](../backend/README.md) e [backend/DECISIONS.md](../backend/DECISIONS.md).
+- Com `VITE_ENABLE_MOCKS=false` em `.env.local`, o Vite repassa `/api` para a API (`API_PROXY_TARGET`, padrão `http://127.0.0.1:8080`). Essa configuração manual se aplica ao comando `npm run dev:web`.
+- Com `make run`, o Swagger UI da API fica em `http://127.0.0.1:8080/api/_dev/docs`, só no build de desenvolvimento. O `docs/openapi.yaml` descreve 58 das 73 rotas implementadas; as que faltam (painel, workspace, notificações, publicações, cadastro de produtos, sortimento, execuções e indicadores da loja, logout e ações de conta) estão em `API_ENDPOINTS.md`. Um teste em navegador entrou pelo "Try it out" e listou as lojas, direto na API e pelo proxy do Vite, sem violações de CSP.
+- Testes Go unitários e de integração (com `-race`) e `golangci-lint` nos builds padrão, `dev` e `integration` passaram. ESLint, TypeScript, 59 testes Vitest e build de produção passaram; os 65 arquivos JavaScript do build não contêm o worker do MSW nem a senha, os e-mails ou os IDs da demonstração.
+- Playwright: os 42 cenários passaram com os mocks. Contra a API real (`playwright.api.config.ts`), 41 passaram e 1 foi pulado: a reconexão do service worker do MSW, que não existe nesse modo.
+- Em aberto: envio de e-mail (fora de produção, os tokens de recuperação e verificação vão para o log da API), criação de publicações (as execuções vêm do seed), miniaturas de imagem, gestão de usuários e perfis editáveis (sem endpoints no contrato) e a CI, que segue com acionamento manual.
 
 ## Demonstrações públicas temporárias
 

@@ -10,15 +10,98 @@ Abra a raiz no VS Code com `code .`. O painel **Controle do Código-Fonte** usa 
 
 O único remoto desta cópia local é `origin`, no repositório `Planograma`. A branch `homologacao` foi criada a partir da `main` atual e acompanha `origin/homologacao`. Use `git switch main` e `git switch homologacao` para alternar entre elas no terminal, ou selecione a branch pela barra de status do VS Code.
 
-O backend preservado ainda precisa ser integrado aos contratos deste frontend. A configuração de desenvolvimento usa os mocks descritos abaixo. O workflow existente continua com acionamento manual.
+O backend Go em `backend/` implementa o contrato deste frontend, com persistência no Postgres. O workflow existente continua com acionamento manual.
 
 ## Executar
 
-Requer Node.js 22.12 ou mais recente.
+### Windows com ambiente portátil já preparado
+
+Na raiz do projeto rode `npm run dev`. O comando compila a API, inicia ou reutiliza o PostgreSQL local na porta 55491, aplica migrações pendentes e aguarda a API na porta 18091. Abra [Gondora](http://127.0.0.1:4192/login), clique em **Preencher acesso de demonstração** e depois em **Entrar**. O login usa a API. Cadastro e recuperação de senha permanecem simulações locais.
+
+Use Ctrl+C para encerrar o frontend e a API. O PostgreSQL permanece disponível e os dados são preservados. Para parar também o banco quando estiver ocioso, use `tmp\local-api\pgsql\bin\pg_ctl.exe -D tmp\local-api\data -m smart stop` na raiz. Não apague `tmp/local-api`. Essa pasta local contém o banco, fotos, ferramentas e chaves protegidas pela conta Windows. Ela fica fora do Git. Em outro computador siga a instalação manual abaixo.
+
+### Outras formas de executar
+
+- **Com a API:** frontend, API Go e Postgres rodando na sua máquina. Os dados ficam gravados no banco. É o modo da integração.
+- **Só o frontend, com mocks:** não precisa de Go nem de Docker. Os dados são simulados no navegador e voltam ao início a cada carga da página.
+
+### Pré-requisitos
+
+| Ferramenta     | Versão                                    | Usada em      |
+| -------------- | ----------------------------------------- | ------------- |
+| Git            | recente                                   | os dois modos |
+| Node.js        | 22.12 ou mais recente                     | os dois modos |
+| Go             | 1.26 ou mais recente                      | só com a API  |
+| Docker         | com Compose v2 (comando `docker compose`) | só com a API  |
+| make e openssl | os do sistema                             | só com a API  |
+
+Com o nvm, rode `nvm install` na raiz do repositório na primeira vez e `nvm use` nos terminais seguintes: os dois leem o `.nvmrc`, que pede o Node 22. No Windows, use o WSL 2: o `Makefile` do backend usa bash.
+
+### Com a API
+
+1. Clone o repositório e entre na branch da integração:
+
+   ```sh
+   git clone https://github.com/BrenervaCodes/Planograma.git
+   cd Planograma
+   git switch homologacao
+   ```
+
+2. Prepare e suba o backend. Os comandos rodam dentro de `backend/`:
+
+   ```sh
+   cd backend
+   make gen-secrets   # cria backend/.env com segredos novos
+   make tools         # instala o goose e as ferramentas de verificação; a primeira vez demora alguns minutos
+   make up            # sobe o Postgres no Docker e espera ele ficar pronto
+   make migrate       # cria as tabelas
+   make db-seed       # carrega as contas, lojas, produtos e planogramas de demonstração
+   make run           # API em http://127.0.0.1:8080; deixe este terminal aberto
+   ```
+
+   Se a porta 5432 já estiver em uso na sua máquina, troque `DB_PORT` no `backend/.env` (por exemplo, `DB_PORT=5442`) antes do `make up`.
+
+3. Em outro terminal, na raiz do repositório, prepare e suba o frontend:
+
+   ```sh
+   npm ci
+   cp .env.example .env.local
+   ```
+
+   No `.env.local`, troque `VITE_ENABLE_MOCKS=true` por `VITE_ENABLE_MOCKS=false`. Depois rode:
+
+   ```sh
+   npm run dev:web
+   ```
+
+4. Abra <http://localhost:5173> e entre com uma das [contas de demonstração](#contas-de-demonstração). Se o menu lateral mostrar o selo **Ambiente de demonstração**, o frontend ainda está com os mocks: confira o `.env.local`.
+
+O Vite repassa `/api` para a API, então os dois ficam na mesma origem e o cookie de sessão funciona sem configuração extra. Os dados ficam no banco: recarregar a página não apaga nada. Detalhes do backend em [backend/README.md](backend/README.md).
+
+O Swagger da API fica em <http://127.0.0.1:8080/api/_dev/docs>. No **Try it out**, faça `POST /auth/login` antes das outras chamadas e informe `X-Company-Id` (`horizonte` para a Mariana).
+
+#### No dia a dia
+
+- Rode `make run` em um terminal dentro de `backend/` e `npm run dev:web` em outro na raiz.
+- Depois de reiniciar o computador, rode `make up` antes: o Postgres não volta sozinho.
+- Depois de um `git pull`, rode `make migrate` se vieram migrations novas e `npm ci` se o `package-lock.json` mudou.
+- `make db-reset` apaga o banco e recria a demonstração do zero.
+
+#### Problemas comuns
+
+| Sintoma                                                      | O que fazer                                                                                                                   |
+| ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| `make up` falha com `port is already allocated`              | Outro programa usa a porta do Postgres. Troque `DB_PORT` no `backend/.env`.                                                   |
+| `make run` falha com `address already in use`                | Já existe outra API na porta 8080. Pare a outra ou troque `HTTP_PORT` no `backend/.env` e `API_PROXY_TARGET` no `.env.local`. |
+| `make migrate` ou `make run` não conseguem conectar no banco | O Postgres não está rodando: `make up`.                                                                                       |
+| O login falha e o terminal do Vite mostra `http proxy error` | A API não está rodando: `make run` em `backend/`.                                                                             |
+| Os dados voltam ao início quando a página recarrega          | O frontend está com os mocks: confira `VITE_ENABLE_MOCKS=false` no `.env.local`.                                              |
+
+### Só o frontend, com mocks
 
 ```sh
 npm ci
-npm run dev
+npm run dev:mock
 ```
 
 Abra o endereço local exibido no terminal, normalmente `http://localhost:5173`. A Gondora começa pela tela de login. Em desenvolvimento com mocks, qualquer informação nos blocos de e-mail e senha permite entrar, inclusive campos vazios. Os valores não são enviados nem salvos; o acesso cria uma sessão fictícia de gestora na Rede Horizonte. O seletor de empresa alterna para o Mercado Aurora, cujo contexto possui outro conjunto de permissões.
@@ -30,6 +113,22 @@ Abra o endereço local exibido no terminal, normalmente `http://localhost:5173`.
 **Testar redefinição** abre `/autenticacao/redefinir-senha` com nova senha e confirmação, ambas obrigatórias e com controles independentes de visibilidade. A interface recusa valores vazios ou só com espaços e exige senhas exatamente iguais. Após validar, limpa os campos e volta ao login com uma confirmação de sucesso demonstrativo. Nenhuma senha é alterada, enviada ou salva, e nenhuma sessão é aberta. Para iniciar diretamente no workspace durante a manutenção, use `VITE_DEMO_AUTO_START=true`. O padrão é começar pelo login.
 
 Os mocks operam em memória e reiniciam com uma nova carga da aplicação. Use `VITE_ENABLE_MOCKS=false` em desenvolvimento para apontar para uma API real. Defina `VITE_API_BASE_URL` conforme `.env.example`. O build de produção exclui o worker e os fixtures e depende da API configurada.
+
+### Contas de demonstração
+
+A senha das contas da API local é `Prateleira123!`. No modo de mocks, o login livre abre a conta de Mariana.
+
+| E-mail                               | Perfil                                                                                  |
+| ------------------------------------ | --------------------------------------------------------------------------------------- |
+| `mariana@demo.prateleira.test`       | Gestora na Rede Horizonte, com todas as permissões, e operadora no Mercado Aurora       |
+| `lucas@demo.prateleira.test`         | Operador no Mercado Aurora                                                              |
+| `planogramador@demo.prateleira.test` | Planogramador na Rede Horizonte: cria, edita e envia planogramas para aprovação         |
+| `aprovador@demo.prateleira.test`     | Aprovadora na Rede Horizonte: decide as solicitações de aprovação                       |
+| `bloqueada@demo.prateleira.test`     | Conta bloqueada: o login é recusado                                                     |
+| `mfa@demo.prateleira.test`           | Pede um código MFA: `123456` com os mocks; com a API, o código atual sai de `make totp` |
+| `verificar@demo.prateleira.test`     | Pede a verificação do e-mail; o token de demonstração é `demonstracao`                  |
+
+## Roteiro pela plataforma
 
 Na Rede Horizonte, abra **Importação de produtos → Nova importação** para carregar o catálogo. [Guia de importação](docs/IMPORT_FLOW.md).
 
@@ -73,6 +172,8 @@ npx playwright install chromium
 npm run test:e2e
 npm run build
 ```
+
+Os mesmos testes e2e rodam contra a API real com `npx playwright test -c playwright.api.config.ts`, que sobe a API em um banco próprio e recria a demonstração antes de cada teste. Os testes Go ficam em `make -C backend test test-int`.
 
 O Playwright aceita `PLAYWRIGHT_EXECUTABLE_PATH` para usar um navegador Chromium compatível já instalado. Em hospedagem, sirva `dist/` com fallback de navegação para `index.html` e preserve o encaminhamento de `/api` para o serviço acordado.
 

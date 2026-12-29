@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, realApi, test } from './support'
 
 test('painel abre planograma, filtra período e consulta lojas', async ({ page }) => {
   await page.goto('/visao-geral')
@@ -62,8 +62,12 @@ test('cadastro de loja, saída e novo login demonstrativo', async ({ page }) => 
   await page.getByRole('button', { name: 'Menu de Mariana Costa' }).click()
   await page.getByRole('button', { name: 'Sair', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Entrar na Gondora' })).toBeVisible()
-  await page.getByLabel('E-mail', { exact: true }).fill('qualquer informação')
-  await page.getByPlaceholder('Sua senha').fill('teste')
+  if (realApi) {
+    await page.getByRole('button', { name: 'Preencher acesso de demonstração' }).click()
+  } else {
+    await page.getByLabel('E-mail', { exact: true }).fill('qualquer informação')
+    await page.getByPlaceholder('Sua senha').fill('teste')
+  }
   await page.getByRole('button', { name: 'Entrar', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Planogramas', exact: true })).toBeVisible()
 })

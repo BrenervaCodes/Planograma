@@ -27,13 +27,13 @@ export default defineConfig({
   ],
   webServer: [
     {
-      command: 'npm run dev -- --host 127.0.0.1 --port 4182 --strictPort',
+      command: 'npm run dev:mock -- --port 4182 --strictPort',
       url: 'http://127.0.0.1:4182',
       env: { VITE_DEMO_AUTO_START: 'true' },
       reuseExistingServer: !process.env.CI,
     },
     {
-      command: 'npm run dev -- --host 127.0.0.1 --port 4183 --strictPort',
+      command: 'npm run dev:mock -- --port 4183 --strictPort',
       url: 'http://127.0.0.1:4183',
       env: { VITE_DEMO_AUTO_START: 'false' },
       reuseExistingServer: !process.env.CI,

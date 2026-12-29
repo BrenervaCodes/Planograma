@@ -35,8 +35,8 @@ func TestRecovery_PanicVira500Generico(t *testing.T) {
 
 	var body platform.ErrorBody
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
-	assert.Equal(t, "server_error", body.Error)
-	assert.NotEmpty(t, body.RequestID, "o request_id correlaciona a resposta com o log")
+	assert.Equal(t, "INTERNAL_ERROR", body.Error.Code)
+	assert.NotEmpty(t, body.Error.RequestID, "o request_id correlaciona a resposta com o log")
 
 	// A mensagem do panic vai para o log, nunca para o cliente.
 	assert.NotContains(t, rec.Body.String(), "dev_password")

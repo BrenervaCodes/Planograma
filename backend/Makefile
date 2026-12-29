@@ -22,8 +22,8 @@ GOVULNCHECK    := $(GOBIN)/govulncheck
 MIGRATIONS_DIR := db/migrations
 COMPOSE        := docker compose
 
-.PHONY: help tools up down logs psql run build migrate migrate-down migrate-status \
-        db-reset db-seed admin create-admin reset-password test test-dev test-int lint vuln fmt \
+.PHONY: help tools up down logs psql run run-e2e build migrate migrate-down migrate-status \
+        db-reset db-seed totp reset-password test test-dev test-int lint vuln fmt \
         gen-secrets
 
 help: ## Lista os targets
@@ -55,6 +55,21 @@ psql: ## Abre um psql no banco de desenvolvimento
 run: ## Roda a API em modo desenvolvimento
 	go run -tags dev ./cmd/api
 
+# Os testes e2e contra a API real usam um banco próprio: cada teste chama
+# POST /api/_dev/reset, que apaga tudo. Nunca aponte para o banco de desenvolvimento.
+E2E_DB_NAME  ?= planograma_e2e
+E2E_API_PORT ?= 8080
+E2E_DSN      := postgres://$(DB_USER):$(DB_PASSWORD)@$(DB_HOST):$(DB_PORT)/$(E2E_DB_NAME)?sslmode=$(DB_SSL_MODE)
+
+run-e2e: ## API dos testes e2e em banco proprio (E2E_DB_NAME), com DEV_RESET=true
+	@$(COMPOSE) exec -T postgres psql -U $(DB_USER) -d postgres -tAc \
+		"SELECT 1 FROM pg_database WHERE datname = '$(E2E_DB_NAME)'" | grep -q 1 || \
+		$(COMPOSE) exec -T postgres psql -U $(DB_USER) -d postgres -c 'CREATE DATABASE $(E2E_DB_NAME)'
+	@$(COMPOSE) exec -T postgres psql -q -U $(DB_USER) -d $(E2E_DB_NAME) -f /docker-entrypoint-initdb.d/01_extensions.sql
+	$(GOOSE) -dir $(MIGRATIONS_DIR) postgres "$(E2E_DSN)" up
+	DB_NAME=$(E2E_DB_NAME) HTTP_PORT=$(E2E_API_PORT) DEV_RESET=true LOG_LEVEL=warn \
+		RATE_LIMIT_AUTH=100000/1m RATE_LIMIT_GLOBAL=100000/1m go run -tags dev ./cmd/api
+
 build: ## Compila a API (sem -tags dev, de proposito)
 	go build -o bin/api ./cmd/api
 
@@ -67,7 +82,7 @@ migrate-down: ## Reverte a ultima migration
 migrate-status: ## Mostra o estado das migrations
 	$(GOOSE) -dir $(MIGRATIONS_DIR) postgres "$(DSN)" status
 
-db-reset: ## Recria o banco do zero: drop, create, extensoes, migrations, seed
+db-reset: ## Recria o banco do zero: drop, create, extensoes, migrations, demonstracao
 	$(COMPOSE) exec -T postgres psql -U $(DB_USER) -d postgres \
 		-c 'DROP DATABASE IF EXISTS $(DB_NAME) WITH (FORCE)'
 	$(COMPOSE) exec -T postgres psql -U $(DB_USER) -d postgres \
@@ -79,16 +94,11 @@ db-reset: ## Recria o banco do zero: drop, create, extensoes, migrations, seed
 	$(MAKE) migrate
 	$(MAKE) db-seed
 
-db-seed: ## Cria o admin de dev (DEV_SEED_ADMIN_*) e os dados de demonstracao
+db-seed: ## Cria os dados de demonstracao (contas, lojas, produtos, planogramas)
 	go run ./cmd/cli seed
 
-admin: ## Promove um usuario a admin: make admin EMAIL=x@y.com
-	@test -n "$(EMAIL)" || { echo "uso: make admin EMAIL=x@y.com"; exit 1; }
-	go run ./cmd/cli promote --email $(EMAIL) --role admin
-
-create-admin: ## Cria um admin: make create-admin EMAIL=x@y.com PASSWORD=...
-	@test -n "$(EMAIL)" -a -n "$(PASSWORD)" || { echo "uso: make create-admin EMAIL=x@y.com PASSWORD=senha_com_12"; exit 1; }
-	go run ./cmd/cli create-admin --email $(EMAIL) --password $(PASSWORD)
+totp: ## Mostra o codigo MFA atual da conta de demonstracao
+	go run ./cmd/cli totp --email $(or $(EMAIL),mfa@demo.prateleira.test)
 
 reset-password: ## Troca a senha e derruba as sessoes: make reset-password EMAIL=x@y.com
 	@test -n "$(EMAIL)" || { echo "uso: make reset-password EMAIL=x@y.com [PASSWORD=...]"; exit 1; }
@@ -97,13 +107,12 @@ reset-password: ## Troca a senha e derruba as sessoes: make reset-password EMAIL
 test: ## Testes unitarios com detector de corrida
 	go test -race ./...
 
-test-dev: ## Testes com -tags dev, que exercitam o bypass do DEV_AUTO_LOGIN
+test-dev: ## Testes com -tags dev, que incluem as rotas de desenvolvimento (Swagger e reset)
 	go test -race -tags dev ./...
 
 test-int: ## Testes de integracao contra o Postgres real (precisa de `make up`)
-	@# Dois pacotes: test/integration tem os testes de banco, e cmd/api tem os de
-	@# HTTP — que moram lá porque a tabela de rotas mora lá, e varre-la de fora
-	@# exigiria reconstruir uma copia dela.
+	@# Dois pacotes: test/integration tem os testes das migrations, e internal/app
+	@# os da API, por HTTP, contra o Postgres.
 	@#
 	@# -count=1 desliga o cache: teste que fala com banco nao pode ser considerado
 	@# valido so porque o codigo Go nao mudou.
@@ -111,12 +120,12 @@ test-int: ## Testes de integracao contra o Postgres real (precisa de `make up`)
 	@# -p 1 serializa os pacotes. Sem isso os dois binarios de teste rodam ao mesmo
 	@# tempo contra o MESMO banco, e o TRUNCATE de um apaga os dados do outro no
 	@# meio do teste — falha intermitente e confusa, que foi o que aconteceu aqui.
-	go test -race -count=1 -p 1 -tags=integration ./test/integration/... ./cmd/api/...
+	go test -race -count=1 -p 1 -tags=integration ./test/integration/... ./internal/app/...
 
 lint: ## golangci-lint nos tres builds (default, -tags dev e -tags integration)
 	$(GOLANGCI_LINT) run
 	@# O codigo atras de `-tags dev` nao entra no run default: sem esta segunda
-	@# passada, devauth_on.go nunca seria lintado.
+	@# passada, dev_on.go e dev_docs.go nunca seriam lintados.
 	$(GOLANGCI_LINT) run --build-tags dev
 	@# Mesmo motivo para os testes de integracao — e a primeira passada com esta
 	@# tag ja encontrou um achado real de govet.
