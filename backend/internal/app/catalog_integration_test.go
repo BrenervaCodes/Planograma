@@ -708,3 +708,91 @@ func (ta *testAPI) frontImage(t *testing.T, productID string) string {
 }
 
 func statusOf(status int, _ []byte) int { return status }
+
+// uploadBySKU envia pela rota do lote: arquivo, nome, texto alternativo, SKU e,
+// se informada, a posição.
+func (c *client) uploadBySKU(sku, position, fileName string, content []byte) (int, []byte) {
+	c.t.Helper()
+	parts := []formPart{
+		{field: "file", fileName: fileName, content: content},
+		{field: "name", content: []byte(strings.TrimSuffix(fileName, filepath.Ext(fileName)))},
+		{field: "altText", content: []byte("")},
+		{field: "sku", content: []byte(sku)},
+	}
+	if position != "" {
+		parts = append(parts, formPart{field: "position", content: []byte(position)})
+	}
+	return c.multipart("/api/images/by-sku", parts...)
+}
+
+func TestImagens_EnvioPeloSKUVinculaNaMesmaGravacao(t *testing.T) {
+	ta := newTestAPI(t)
+	c := ta.login(t, "mariana@demo.prateleira.test")
+
+	// SKU do nome do arquivo, sem posição: entra como frontal.
+	status, body := c.uploadBySKU("010001", "", "010001.png", testPNG)
+	require.Equal(t, http.StatusCreated, status, "%s", body)
+	var first ProductImageUpload
+	require.NoError(t, json.Unmarshal(body, &first))
+	assert.Equal(t, ProductImageTarget{ID: "horizonte-produto-101", SKU: "010001", Name: "Cola original 350 ml"}, first.Product)
+	assert.Equal(t, "front", first.Position)
+	assert.False(t, first.Replaced)
+	assert.Equal(t, "010001", first.Image.Name)
+	assert.EqualValues(t, 1, first.Image.ProductCount)
+	assert.Equal(t, first.Image.ID, ta.frontImage(t, "horizonte-produto-101"))
+
+	// De novo na mesma posição: substitui, e a anterior continua na biblioteca.
+	status, body = c.uploadBySKU(" 010001 ", "front", "010001.jpg", testJPEG)
+	require.Equal(t, http.StatusCreated, status, "%s", body)
+	var second ProductImageUpload
+	require.NoError(t, json.Unmarshal(body, &second))
+	assert.True(t, second.Replaced)
+	assert.Equal(t, second.Image.ID, ta.frontImage(t, "horizonte-produto-101"))
+	assert.EqualValues(t, 1, ta.count(t, "SELECT count(*) FROM images WHERE id = ?", first.Image.ID))
+
+	// GTIN quando nenhum SKU bate; outra posição vai para os vínculos extras.
+	status, body = c.uploadBySKU("2000000001029", "side", "lateral.webp", testWebP)
+	require.Equal(t, http.StatusCreated, status, "%s", body)
+	var side ProductImageUpload
+	require.NoError(t, json.Unmarshal(body, &side))
+	assert.Equal(t, "horizonte-produto-102", side.Product.ID)
+	assert.Equal(t, "side", side.Position)
+	assert.EqualValues(t, 1, ta.count(t,
+		"SELECT count(*) FROM product_image_links WHERE product_id = 'horizonte-produto-102' AND position = 'side' AND image_id = ?", side.Image.ID))
+	assert.Empty(t, ta.frontImage(t, "horizonte-produto-102"))
+
+	// Nada é gravado sem produto, sem SKU, com posição inválida ou conteúdo errado.
+	files := len(ta.storedFiles(t))
+	images := ta.count(t, "SELECT count(*) FROM images")
+	for _, tc := range []struct {
+		sku, position, fileName string
+		content                 []byte
+		status                  int
+		code                    string
+	}{
+		{"999999", "", "999999.png", testPNG, http.StatusNotFound, "PRODUCT_NOT_FOUND"},
+		{"aurora-só", "", "x.png", testPNG, http.StatusNotFound, "PRODUCT_NOT_FOUND"},
+		{"   ", "", "vazio.png", testPNG, http.StatusUnprocessableEntity, "INVALID_IMAGE_LINK"},
+		{"010001", "diagonal", "010001.png", testPNG, http.StatusUnprocessableEntity, "INVALID_IMAGE_LINK"},
+		{"010001", "", "010001.png", testJPEG, http.StatusUnsupportedMediaType, "INVALID_IMAGE_CONTENT"},
+		{"010001", "", "010001.gif", testPNG, http.StatusUnsupportedMediaType, "UNSUPPORTED_IMAGE"},
+	} {
+		status, body := c.uploadBySKU(tc.sku, tc.position, tc.fileName, tc.content)
+		assert.Equal(t, tc.status, status, "%s %s: %s", tc.sku, tc.fileName, body)
+		assert.Equal(t, tc.code, errorCode(t, body), "%s %s", tc.sku, tc.fileName)
+	}
+	assert.Len(t, ta.storedFiles(t), files, "nenhum arquivo novo")
+	assert.Equal(t, images, ta.count(t, "SELECT count(*) FROM images"), "nenhum registro novo")
+
+	// O SKU é procurado só na empresa ativa.
+	status, body = c.uploadBySKU("2000000051017", "", "aurora.png", testPNG)
+	assert.Equal(t, http.StatusNotFound, status, "GTIN de produto do Aurora")
+	assert.Equal(t, "PRODUCT_NOT_FOUND", errorCode(t, body))
+
+	// Exige enviar imagem e editar produto: o planogramador só vincula, a
+	// aprovadora nem consulta imagens.
+	for _, email := range []string{"planogramador@demo.prateleira.test", "aprovador@demo.prateleira.test"} {
+		status, _ := ta.login(t, email).uploadBySKU("010001", "", "010001.png", testPNG)
+		assert.Equal(t, http.StatusForbidden, status, email)
+	}
+}

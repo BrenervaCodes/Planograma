@@ -1,5 +1,11 @@
 # Progresso
 
+## Envio de imagens em lote
+
+- **Imagens** entrou no menu lateral, em Cadastros, para quem tem `IMAGE_VIEW`. A biblioteca já existia em `/imagens`, mas só se chegava a ela pelo endereço.
+- **Imagens → Enviar várias** (`/imagens/lote`) recebe vários arquivos de uma vez e vincula cada um ao produto cujo SKU é o nome do arquivo, sem a extensão; o GTIN também serve. A tela confere tipo, tamanho, nome e SKU repetido antes de enviar, envia um arquivo por vez e mostra o resultado de cada um; os que falharam podem ser enviados de novo.
+- A API ganhou `POST /images/by-sku`, que grava a imagem e o vínculo na mesma transação, com o mock equivalente. Testes: integração Go (vínculo por SKU e GTIN, substituição, nada gravado nos erros, empresa e permissões), Vitest do mock e Playwright nos dois modos, com captura em 390 px e em desktop.
+
 ## Integração com a API Go
 
 - Na branch `integracao-backend`, o backend em `backend/` implementa os endpoints usados pelo frontend, com persistência no Postgres, sessão por cookie, permissões por empresa e os mesmos dados de demonstração dos mocks. Os módulos reproduzem os handlers MSW, inclusive códigos e mensagens de erro. Detalhes em [backend/README.md](../backend/README.md) e [backend/DECISIONS.md](../backend/DECISIONS.md).

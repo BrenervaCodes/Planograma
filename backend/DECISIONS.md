@@ -9,7 +9,9 @@ Uma linha por decisão, com o motivo. Só entra aqui o que o planejamento não e
   fallback: o backend nunca vai ser importado como biblioteca externa, e o path canônico só traria
   imports longos e sensíveis a maiúsculas.
 - **Go 1.26.5**, fixado no `go.mod` (versão estável no momento da F1). O `golang-go` do apt está em
-  1.22, fora de suporte de segurança.
+  1.22, fora de suporte de segurança. Atualizado depois para **1.26.12** no `go.mod` e na CI: o
+  `govulncheck` acusou 16 vulnerabilidades da biblioteca padrão da 1.26.5 alcançáveis pelo código
+  (`net/http`, `mime/multipart`, `crypto/tls`, entre outras), todas corrigidas até a 1.26.12.
 - **`.golangci.yml` no formato v2.** O §4.1 mostra `linters-settings:` (formato v1); o
   golangci-lint atual é v2 e usa `linters.settings:`. As regras de `depguard` e a lista de linters
   são as mesmas do planejamento.

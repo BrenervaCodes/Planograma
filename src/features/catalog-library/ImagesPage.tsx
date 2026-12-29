@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { LayoutGrid, List, Plus } from 'lucide-react'
+import { LayoutGrid, List, Plus, Upload } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { number } from '../../app/config/locale'
 import { ListToolbar, Pagination } from '../../components/tables/list-tools'
@@ -44,7 +44,9 @@ export default function ImagesPage() {
   const [usage, setUsage] = useState('')
   const controls = useListControls()
   const filters = { ...controls.filters, usage, pageSize: 12 }
-  const canManage = useMembership()?.permissions.includes('IMAGE_MANAGE')
+  const permissions = useMembership()?.permissions
+  const canManage = permissions?.includes('IMAGE_MANAGE')
+  const canSendBatch = canManage && permissions?.includes('PRODUCT_EDIT')
   const query = useCompanyQuery(
     ['images', filters],
     (scope, signal) => libraryApi.images(scope, filters, signal),
@@ -91,9 +93,16 @@ export default function ImagesPage() {
           <p>Consulte as imagens da empresa e vincule-as aos produtos do catálogo.</p>
         </div>
         {canManage && (
-          <Link className="button button--primary" to="/imagens/nova">
-            <Plus size={16} /> Enviar imagem
-          </Link>
+          <div className="planning-actions">
+            {canSendBatch && (
+              <Link className="button button--secondary" to="/imagens/lote">
+                <Upload size={16} /> Enviar várias
+              </Link>
+            )}
+            <Link className="button button--primary" to="/imagens/nova">
+              <Plus size={16} /> Enviar imagem
+            </Link>
+          </div>
         )}
       </div>
       {view === 'list' ? (

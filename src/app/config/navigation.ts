@@ -1,4 +1,4 @@
-import { ClipboardCheck, Database, LayoutGrid, Store, UsersRound } from 'lucide-react'
+import { ClipboardCheck, Database, Images, LayoutGrid, Store, UsersRound } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { approvalPermissions } from '../../contracts/approvals'
 import type { Permission } from '../../contracts/workspace'
@@ -38,6 +38,7 @@ export const navigation: { label: string; items: NavigationItem[] }[] = [
         to: '/importacoes',
         permissions: ['IMPORT_VIEW'],
       },
+      { label: 'Imagens', icon: Images, to: '/imagens', permissions: ['IMAGE_VIEW'] },
     ],
   },
   {
