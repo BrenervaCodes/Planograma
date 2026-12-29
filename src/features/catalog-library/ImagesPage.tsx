@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { LayoutGrid, List, Plus, Upload } from 'lucide-react'
+import { ArrowLeft, LayoutGrid, List, Plus, Upload } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { number } from '../../app/config/locale'
 import { ListToolbar, Pagination } from '../../components/tables/list-tools'
@@ -87,6 +87,11 @@ export default function ImagesPage() {
 
   return (
     <div className="page-container">
+      {permissions?.includes('IMPORT_VIEW') && (
+        <Link className="panel-link detail-back" to="/importacoes">
+          <ArrowLeft size={15} /> Importação de produtos
+        </Link>
+      )}
       <div className="page-heading">
         <div>
           <h1>Biblioteca de imagens</h1>
