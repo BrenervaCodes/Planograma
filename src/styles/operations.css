@@ -646,7 +646,16 @@
   background-image: conic-gradient(#e8ede9 25%, transparent 0 50%, #e8ede9 0 75%, transparent 0);
   background-size: 18px 18px;
 }
+/* A imagem ocupa a moldura sem ditar o tamanho dela. Em grid, height: 100%
+   não limita a linha, e uma foto alta (300 × 640) crescia além da moldura e
+   cobria o conteúdo abaixo. */
+.library-preview {
+  position: relative;
+  overflow: hidden;
+}
 .library-preview img {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   display: block;

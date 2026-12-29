@@ -80,6 +80,11 @@ test('envia uma imagem, vincula por SKU e gerencia posições pelo produto', asy
   await expect
     .poll(() => preview.evaluate((element: HTMLImageElement) => element.naturalWidth))
     .toBeGreaterThan(0)
+  // A imagem fica dentro da moldura: antes, ela crescia até a largura da moldura
+  // e, se fosse mais alta que larga, cobria o conteúdo abaixo.
+  const frame = await page.locator('.library-preview', { has: preview }).boundingBox()
+  const shown = await preview.boundingBox()
+  expect(shown && frame && shown.height <= frame.height + 1).toBe(true)
 
   await linkColaFront(page)
   await page
@@ -125,8 +130,10 @@ test('envia várias imagens e vincula cada uma ao produto do SKU do nome do arqu
   await page.goto('/planogramas')
   await page
     .getByRole('navigation', { name: 'Principal' })
-    .getByRole('link', { name: 'Imagens', exact: true })
+    .getByRole('link', { name: 'Importação de produtos', exact: true })
     .click()
+  await page.getByRole('link', { name: 'Imagens', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Biblioteca de imagens' })).toBeVisible()
   await page.getByRole('link', { name: 'Enviar várias' }).click()
   await page.getByLabel('Arquivos de imagem').setInputFiles([
     { name: '010001.png', mimeType: 'image/png', buffer: png },
